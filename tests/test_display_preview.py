@@ -5,8 +5,11 @@ import importlib.machinery
 import importlib.util
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -79,6 +82,19 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual([entry for entry in self.sent if entry[1] in ('Off', 'Position')],
                          [('DP-7', 'Off'), ('eDP-2', 'Position')])
 
+    def test_untouched_outputs_are_checked_where_the_saved_layout_puts_them(self):
+        # 2026-10-30: alone, the laptop sat at 0,0 by the guard's override, so turning the monitor
+        # on at its saved 0,0 was refused as overlapping, though Keep puts the laptop back at 2560,179.
+        laptop = dict(mode=MODE, scale=1, transform='normal', position=dict(x=2560, y=179))
+        monitor = dict(enabled=True, mode=MODE, scale=1, transform='normal', position=dict(x=0, y=0), vrr='off')
+        guardian = self.guardian({'DP-7': output('External', False), 'eDP-2': output('Laptop', True)})
+        guardian.plan([dict(identifier='DP-7', settings=monitor)], [dict(identifier='eDP-2', settings=laptop)])
+        self.assertEqual(guardian.desired, {'DP-7': monitor, 'eDP-2': laptop})
+        self.assertEqual(guardian.before['eDP-2']['position'], dict(x=0, y=0))
+        # An untouched output already at its saved settings is left alone.
+        guardian.plan([], [dict(identifier='eDP-2', settings=dict(laptop, position=dict(x=0, y=0)))])
+        self.assertEqual(guardian.desired, {})
+
 
 def lit(x, y, width=2560, height=1440):
     return dict(current_mode=0, logical=dict(x=x, y=y, width=width, height=height))
@@ -107,7 +123,109 @@ class GuardTest(unittest.TestCase):
     def test_the_guard_stands_aside_during_a_preview(self):
         with patch.object(guard.display_preview, 'active', lambda: True), \
                 patch.object(guard, 'outputs', lambda: self.fail('read outputs during a preview')):
-            self.assertFalse(guard.settle())
+            self.assertIsNone(guard.settle())
+
+    def test_the_saved_layout_returns_with_the_monitor(self):
+        # 2026-11-28: lit by the guard while the monitor was away, the laptop panel stayed lit at
+        # 0,0 when the monitor came back, which niri then placed at 1707,0.
+        live = {'DP-7': screen(1707, 0), 'eDP-2': screen(0, 0, 1707, 1067, scale=1.5)}
+        saved = {'DP-7': dict(mode=MODE, scale=1, position=dict(x=0, y=0)),
+                 'eDP-2': dict(enabled=False, mode=MODE, scale=1.5, position=dict(x=2560, y=179))}
+        self.assertEqual(guard.restoration(live, saved),
+                         [('eDP-2', 'Off'), ('DP-7', {'Position': {'position': {'Specific': dict(x=0, y=0)}}})])
+        # A saved-off screen that is already off, and a monitor where it was saved: nothing to do.
+        live = {'DP-7': screen(0, 0), 'eDP-2': dict(screen(0, 0), current_mode=None, logical=None)}
+        self.assertEqual(guard.restoration(live, saved), [])
+
+    def test_restoring_switches_on_and_configures_before_placing(self):
+        live = {'DP-7': dict(screen(0, 0), current_mode=None, logical=None), 'eDP-2': screen(0, 0, 1707, 1067, scale=1.5)}
+        saved = {'DP-7': dict(mode=MODE, scale=1, position=dict(x=0, y=0)), 'eDP-2': dict(enabled=False)}
+        names = [(name, action if isinstance(action, str) else next(iter(action)))
+                 for name, action in guard.restoration(live, saved)]
+        self.assertEqual(names, [('DP-7', 'On'), ('DP-7', 'Mode'), ('DP-7', 'Scale'), ('eDP-2', 'Off'), ('DP-7', 'Position')])
+
+    def test_restoring_never_switches_off_the_only_screens_here(self):
+        # Undocked with the panel saved off: plan() lights it, restoration must not undo that.
+        self.assertEqual(guard.restoration({'eDP-2': screen(0, 0, 1707, 1067, scale=1.5)},
+                                           {'eDP-2': dict(enabled=False)}), [])
+
+    def test_restoring_runs_only_when_the_connected_displays_change(self):
+        live = {'DP-7': screen(0, 0)}
+        sent = []
+        with patch.object(guard.display_preview, 'active', lambda: False), \
+                patch.object(guard, 'outputs', lambda: live), \
+                patch.object(guard, 'saved_settings', lambda _: {'DP-7': dict(scale=2)}), \
+                patch.object(guard.display_preview, 'ipc', sent.append), \
+                patch.object(guard.time, 'sleep', lambda _: None):
+            connected = guard.settle(None)
+            self.assertEqual(sent, [])  # first look, niri has just applied the file
+            self.assertEqual(guard.settle(connected), connected)
+            self.assertEqual(sent, [])  # e.g. a config reload by the theme colours
+            guard.settle([('eDP-2', 'Test Laptop Unknown')])
+            self.assertEqual(sent, [{'Output': {'output': 'DP-7', 'action': {'Scale': {'scale': {'Specific': 2}}}}}])
+
+    def settled(self, live, saved, seen):
+        """The (output, action) pairs settle() sends for these outputs and saved settings."""
+        sent = []
+        with patch.object(guard.display_preview, 'active', lambda: False), \
+                patch.object(guard, 'outputs', lambda: live), \
+                patch.object(guard, 'saved_settings', lambda _: saved), \
+                patch.object(guard.display_preview, 'ipc', sent.append), \
+                patch.object(guard.subprocess, 'run', lambda *a, **k: None), \
+                patch.object(guard.time, 'sleep', lambda _: None):
+            guard.settle(seen)
+        return [(r['Output']['output'], r['Output']['action'] if isinstance(r['Output']['action'], str)
+                 else next(iter(r['Output']['action']))) for r in sent]
+
+    def test_a_monitor_plugged_in_is_lit_even_where_the_file_keeps_it_off(self):
+        # 2026-11-29: outputs.kdl kept DP-8 off for the S2725DS; the AW3425DW plugged into DP-8
+        # stayed dark. Whatever the file says, a display that has just been plugged in is meant to be used.
+        panel = ('eDP-2', 'Test Laptop Unknown')
+        live = {'DP-8': dict(screen(0, 0), model='Other', current_mode=None, logical=None),
+                'eDP-2': screen(2560, 179, 1707, 1067, scale=1.5)}
+        saved = {'DP-8': dict(enabled=False, mode=MODE, scale=1, position=dict(x=0, y=0)),
+                 'eDP-2': dict(mode=MODE, scale=1.5, position=dict(x=2560, y=179))}
+        self.assertEqual(self.settled(live, saved, [panel]),
+                         [('DP-8', 'On'), ('DP-8', 'Mode'), ('DP-8', 'Scale'), ('DP-8', 'Position')])
+        # Another monitor on the same connector counts as plugged in.
+        self.assertEqual(self.settled(live, saved, [('DP-8', 'Test Screen Unknown'), panel])[0], ('DP-8', 'On'))
+        # So does every monitor already there when niri starts; nothing else is touched then.
+        self.assertEqual(self.settled(live, saved, None),
+                         [('DP-8', 'On'), ('DP-8', 'Mode'), ('DP-8', 'Scale'), ('DP-8', 'Position')])
+        # Switched off in the display settings while it stays plugged in, it stays off.
+        self.assertEqual(self.settled(live, saved, guard.display_preview.connection_key(live)), [])
+
+    def test_a_docked_layout_keeps_the_laptop_panel_off(self):
+        live = {'DP-8': screen(0, 0), 'eDP-2': dict(screen(0, 0), current_mode=None, logical=None)}
+        saved = {'DP-8': dict(mode=MODE, scale=1, position=dict(x=0, y=0)), 'eDP-2': dict(enabled=False)}
+        self.assertEqual(self.settled(live, saved, None), [])
+        self.assertEqual(self.settled(live, saved, [('DP-8', 'Test Screen Unknown')]), [])
+
+    def test_ipc_waits_for_niri_busy_switching_the_laptop_panel(self):
+        # 2026-11-28: turning eDP-2 off held niri's reply 3.4 s; a 2 s timeout reverted the preview.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = os.path.join(directory.name, 'niri.sock')
+        server = socket.socket(socket.AF_UNIX)
+        server.bind(path)
+        server.listen(1)
+        self.addCleanup(server.close)
+
+        def reply():
+            peer, _ = server.accept()
+            with peer:
+                peer.recv(4096)
+                time.sleep(3.5)
+                peer.sendall(b'{"Ok":{"Handled":null}}\n')
+        threading.Thread(target=reply, daemon=True).start()
+        with patch.dict(os.environ, NIRI_SOCKET=path):
+            self.assertEqual(preview.ipc({'Output': {'output': 'eDP-2', 'action': 'Off'}}), {'Handled': None})
+
+
+def screen(x, y, width=2560, height=1440, scale=1.0):
+    return dict(make='Test', model='Screen', serial=None, current_mode=0, vrr_enabled=False,
+                modes=[dict(width=2560, height=1440, refresh_rate=60000)],
+                logical=dict(x=x, y=y, width=width, height=height, scale=scale, transform='Normal'))
 
 
 class SaveTest(unittest.TestCase):
@@ -126,6 +244,26 @@ class SaveTest(unittest.TestCase):
             self.assertEqual(saved[0], saved[2])
             self.assertEqual(saved[0], 'output "DP-7" {\n    // kept\n    mode "2560x1440@60.000";\n'
                                        '    position x=0 y=0;\n}\n')
+
+    def test_a_display_saved_by_name_takes_over_its_connector_block(self):
+        # 2026-11-29: `output "DP-8"` saved off for the S2725DS applied to the AW3425DW on DP-8 too.
+        # Renamed in place, the block keeps its rank and nothing else on DP-8 inherits it.
+        with tempfile.TemporaryDirectory() as directory:
+            main = Path(directory) / 'config.kdl'
+            main.write_text('include "outputs.kdl"\n')
+            (Path(directory) / 'outputs.kdl').write_text(
+                'output "DP-8" {\n    off;\n    mode "2560x1440@99.946";\n    position x=0 y=0;\n}\n'
+                'output "eDP-2" {\n    scale 1.5;\n}\n')
+            key = config.path_key(Path(directory) / 'outputs.kdl')
+            name = 'Dell Inc. AW3425DW CBYX3B4'
+            request = dict(outputs=[dict(identifier=name, settings=dict(mode='3440x1440@239.984', position=dict(x=0, y=0)),
+                                         identity=dict(name='DP-8', make='Dell Inc.', model='AW3425DW', serial='CBYX3B4'))])
+            text = outputs.edit(config.Graph(main), key, request, config)
+            self.assertEqual(text, 'output "Dell Inc. AW3425DW CBYX3B4" {\n    mode "3440x1440@239.984";\n'
+                                   '    position x=0 y=0;\n}\noutput "eDP-2" {\n    scale 1.5;\n}\n')
+            rows = outputs.inspect(config.Graph(main, replacements={key: text}), key)
+            self.assertEqual([(r['identifier'], r['settings'].get('enabled', True)) for r in rows],
+                             [(name, True), ('eDP-2', True)])
 
 
 class RecolourTest(unittest.TestCase):

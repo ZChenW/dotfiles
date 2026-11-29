@@ -14,6 +14,7 @@ APP_ID = 'io.github.zchenw.WaybarDisplays'
 TRANSFORMS = [('normal', '正常'), ('90', '90°'), ('180', '180°'),
               ('270', '270°'), ('flipped', '翻转'), ('flipped-90', '翻转 90°'),
               ('flipped-180', '翻转 180°'), ('flipped-270', '翻转 270°')]
+INTERNAL = ('eDP', 'LVDS', 'DSI')  # built-in panels, as in display_guard.py
 
 
 def identity(output):
@@ -60,20 +61,32 @@ def defaults(output, saved):
 
 def build_rows(live, saved):
     rows = []
-    for name, data in live.items():
+    # niri sends its outputs as a hash map in a new order on every call; without sorting
+    # the cards swapped places after each apply.
+    for name, data in sorted(live.items(), key=lambda item: item[0].casefold()):
         output = dict(data, name=name)
         ident = identity(output)
         matches = [r for r in saved if r['identifier'].casefold() in (name.casefold(), ident.casefold())]
         unique = sum(identity(o).casefold() == ident.casefold() for o in live.values()) == 1
         chosen = matches[0] if matches else {}
-        settings = defaults(output, chosen.get('settings', {}))
+        stored = defaults(output, chosen.get('settings', {}))
+        stored['enabled'] = chosen.get('settings', {}).get('enabled', True)  # niri lights it unless `off`
+        # The switch shows what is lit now. A runtime override (the display guard lighting the
+        # laptop panel, a manual `niri msg output`) can leave a screen lit that the file has off.
+        settings = dict(copy.deepcopy(stored), enabled=output.get('current_mode') is not None)
         known_serial = bool(output.get('serial')) and str(output['serial']).casefold() != 'unknown'
+        identifier = chosen.get('identifier', ident if known_serial and unique else name)
+        if known_serial and unique and not name.startswith(INTERNAL) and identifier.casefold() == name.casefold():
+            # 2026-11-29: `output "DP-8"` saved for one monitor applied to every monitor on DP-8.
+            # A monitor is saved under its make, model and serial; the save renames its connector's
+            # block. The built-in panel keeps its connector: eDP-1/eDP-2 is the GPU route, not a screen.
+            identifier = ident
         rows.append(dict(name=name, output=output,
-                         identifier=chosen.get('identifier', ident if known_serial and unique else name),
+                         identifier=identifier,
                          editable=len(matches) <= 1 and (not matches or
                                   bool(chosen.get('managed') and chosen.get('editable'))),
                          source='\n'.join(r.get('source', '') for r in matches),
-                         settings=settings, baseline=copy.deepcopy(settings)))
+                         settings=settings, baseline=copy.deepcopy(settings), saved=stored))
     return rows
 
 
@@ -82,10 +95,17 @@ def normalized(settings):
 
 
 def patches(rows):
+    """The outputs to apply: those the user changed and, once there is one, those whose switch
+    differs from the file. Otherwise the preview would put such a screen back to the file's
+    state, against what the panel shows, and Keep would not save what the user saw."""
+    def differs(row, key):
+        return normalized(row['settings']) != normalized(row[key])
+    if not any(r['editable'] and differs(r, 'baseline') for r in rows):
+        return []
     return [dict(identifier=r['identifier'],
                  identity={k: r['output'].get(k) for k in ('name', 'make', 'model', 'serial')},
                  settings=copy.deepcopy(r['settings']), delete=False)
-            for r in rows if r['editable'] and normalized(r['settings']) != normalized(r['baseline'])]
+            for r in rows if r['editable'] and (differs(r, 'baseline') or differs(r, 'saved'))]
 
 
 def logical_size(settings):
@@ -176,6 +196,14 @@ def connection_key(live):
     return sorted((name, identity(output)) for name, output in live.items())
 
 
+REVERT_REASONS = {
+    'timed out': 'niri 没有及时响应',
+    'The compositor did not report the requested output state': '屏幕没有切换到所选状态',
+    'Connected displays changed during preview': '预览期间显示器连接有变化',
+    'Configuration changed externally; reload before saving': '预览期间 niri 配置被其他程序改动',
+}
+
+
 def status_message(state):
     error = state.get('error', '')
     restore = state.get('restoreErrors') or []
@@ -185,9 +213,61 @@ def status_message(state):
         message = '已还原'
     elif error == 'Display preview timed out':
         message = '超时未确认，已自动还原'
+    elif error in REVERT_REASONS:
+        message = f'{REVERT_REASONS[error]}，已还原（{error}）'
     else:
         message = error or '已还原'
     return '\n'.join([message] + [str(e) for e in restore])
+
+
+def current_revision(loaded, fresh):
+    """The revision to start a preview with: the fresh one, if the outputs the panel shows
+    are still what the files say.
+
+    The revision covers every file of the niri config, and waywallen-theme-sync rewrites
+    theme-colors.kdl whenever focus moves to a screen with another wallpaper (focus follows
+    the mouse), so the one read when the panel opened was usually stale by the time the
+    user clicked Apply on a two-screen desk, and the backend refused it.
+    """
+    if fresh.get('error'):
+        raise RuntimeError(fresh['error'])
+    if fresh.get('main') != loaded.get('main') or fresh.get('outputs') != loaded.get('outputs'):
+        raise RuntimeError('显示器配置已在别处修改，请点“重置”重新读取')
+    return fresh['revision']
+
+
+def panel_screen(windows, workspaces, live, pid):
+    """This process's niri window id and its lit screen as (output, logical width, height)."""
+    window = next((w for w in windows if w.get('pid') == pid), None)
+    output = next((s.get('output') for s in workspaces
+                   if window and s.get('id') == window.get('workspace_id')), None)
+    logical = (live.get(output) or {}).get('logical')
+    if not window or not logical:
+        return None
+    return window['id'], (output, logical['width'], logical['height'])
+
+
+def recenter(before, found, live):
+    """niri actions that bring the panel and the pointer to the middle of the panel's screen.
+
+    niri keeps a floating window's position as a fraction of the working area and lets
+    all but 75 px of it leave the screen, so when the panel's screen is turned off or
+    rescaled the buttons can end up below the edge. Only then: a panel the user placed
+    on a screen that is still there stays put.
+    """
+    if not before or not found:
+        return []
+    lit = {(name, o['logical']['width'], o['logical']['height']) for name, o in live.items() if o.get('logical')}
+    if tuple(before) in lit:
+        return []
+    window, (output, _, _) = found
+    # Focusing the window also shows its workspace; focus-monitor puts the pointer mid-screen.
+    return [['focus-window', '--id', str(window)], ['center-window', '--id', str(window)],
+            ['focus-monitor', output]]
+
+
+def niri_action(argv):
+    subprocess.run(['niri', 'msg', 'action', *argv], capture_output=True, timeout=5)
 
 
 def decode_response(code, stdout, stderr):
@@ -342,6 +422,7 @@ def create_application():
             self.closing = False
             self.stale = False
             self.notice = ''
+            self.screen = None  # worker thread only: the screen last seen showing the panel
             self.poll_id = self.watch_id = 0
             self.executor = ThreadPoolExecutor(max_workers=1)
 
@@ -391,7 +472,10 @@ def create_application():
             actions.add(self.reset)
             actions.add(self.apply)
             box.pack_start(actions, False, False, 0)
-            self.window.show_all()
+            # The window is mapped once the cards are in (see load): niri centres a floating
+            # window by its first size and keeps that top edge while it grows, which put the
+            # buttons below a 1.5x laptop screen.
+            box.show_all()
             self.load()
             self.watch_id = GLib.timeout_add_seconds(2, self.watch)
 
@@ -436,8 +520,7 @@ def create_application():
             def work():
                 self.path = backend_directory()
                 saved = backend(self.path, 'niri_config.py', dict(operation='status'))
-                live = run_json(['niri', 'msg', '-j', 'outputs'])
-                return saved, live
+                return saved, self.follow()
 
             def loaded(result, error):
                 if error:
@@ -449,7 +532,34 @@ def create_application():
                     self.stale = False
                     self.notice = notice
                 self.rebuild()
+                if not self.closing:
+                    self.render_state()
+                    self.window.show()
             self.job(work, loaded)
+
+        def follow(self):
+            """Worker thread only. Re-centres the panel and the pointer once the screen the
+            panel was on is turned off or rescaled (see recenter); returns the live outputs."""
+            try:
+                windows = run_json(['niri', 'msg', '-j', 'windows'])
+                workspaces = run_json(['niri', 'msg', '-j', 'workspaces'])
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                windows = workspaces = []
+            # Read last, so a panel already moved off a screen is never paired with that
+            # screen still lit and the move is never missed.
+            live = run_json(['niri', 'msg', '-j', 'outputs'])
+            found = panel_screen(windows, workspaces, live, os.getpid())
+            for action in recenter(self.screen, found, live):
+                niri_action(action)
+            if found:
+                self.screen = found[1]
+            return live
+
+        def follow_quietly(self):
+            try:
+                self.follow()
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass  # The panel still works wherever niri left it.
 
         def rebuild(self):
             for child in self.cards.get_children():
@@ -618,7 +728,13 @@ def create_application():
                     self.token = result['token']
                     self.phase = 'validating'
                     self.poll_id = GLib.timeout_add(400, self.poll)
-            self.job(lambda: backend(self.path, 'display_preview.py', request), started)
+
+            def start():
+                self.follow_quietly()  # where the panel is before the preview moves it
+                fresh = backend(self.path, 'niri_config.py', dict(operation='status'))
+                request['revision'] = current_revision(self.saved, fresh)
+                return backend(self.path, 'display_preview.py', request)
+            self.job(start, started)
 
         def command(self, operation):
             token = self.token
@@ -660,8 +776,12 @@ def create_application():
                     self.render_state()
                     if self.phase == 'confirming':
                         self.apply.set_label(f"保留更改（{math.ceil(state.get('remaining', 0))}）")
-            self.job(lambda: backend(self.path, 'display_preview.py',
-                                     dict(operation='status', token=self.token)), polled, background=True)
+            token = self.token
+
+            def status():
+                self.follow_quietly()
+                return backend(self.path, 'display_preview.py', dict(operation='status', token=token))
+            self.job(status, polled, background=True)
             return True
 
         def watch(self):
@@ -677,7 +797,7 @@ def create_application():
                         self.stale = True
                     else:
                         self.load()
-            self.job(lambda: run_json(['niri', 'msg', '-j', 'outputs']), checked, background=True)
+            self.job(self.follow, checked, background=True)
             return True
 
         def keypress(self, _, event):

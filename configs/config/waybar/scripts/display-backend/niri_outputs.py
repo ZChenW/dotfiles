@@ -163,6 +163,19 @@ def edit(graph, path, request, api):
         selected = candidates[0] if candidates else None
         # Runtime metadata identifies alternative connector/make/model matches.
         live = patch.get('identity')
+        header = None
+        if selected is None and live and identifier.lower() == identity(live).lower():
+            # 2026-11-29: `output "DP-8"` saved off for the S2725DS kept the AW3425DW on DP-8 dark.
+            # A display saved under its make, model and serial takes over its connector's block,
+            # renamed in place so it keeps its rank and no other monitor on that port inherits it.
+            former = [r for r in rows if r['managed'] and r['identifier'].lower() == str(live.get('name') or '').lower()]
+            if len(former) == 1:
+                at = text.find('{', former[0]['start'])
+                old = api.render(api.kdl.Node('output', args=[former[0]['identifier']])).rstrip().rstrip(';')
+                if 0 <= at < former[0]['end'] and text[former[0]['start']:at].strip() == old:
+                    selected = former[0]
+                    new = api.render(api.kdl.Node('output', args=[identifier])).rstrip().rstrip(';')
+                    header = (selected['start'], at, new + ' ')
         if live and sum(matches(r['identifier'], live) for r in rows) > 1:
             raise ValueError('Multiple output blocks match this display; resolve the conflict before editing')
         if any(not r['managed'] and (r['identifier'].lower() == identifier.lower() or (live and matches(r['identifier'], live))) for r in rows):
@@ -186,6 +199,7 @@ def edit(graph, path, request, api):
                 basic.append(api.kdl.Node('layout', nodes=layout))
             if not hasattr(node, 'children_end'): raise ValueError('Output configuration needs a child block')
             edits.append(insertion(text, node.children_end, basic, 1, api))
+            if header: edits.append(header)
             changes.extend(edits)
         else:
             if layout: basic.append(api.kdl.Node('layout', nodes=layout))

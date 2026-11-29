@@ -26,9 +26,12 @@ def copy_settings(value):
     return json.loads(json.dumps(value))
 
 
+IPC_TIMEOUT = 10  # turning off the NVIDIA-routed laptop panel held niri's reply 3.4 s (2026-11-28)
+
+
 def ipc(request):
     with socket.socket(socket.AF_UNIX) as peer:
-        peer.settimeout(2)
+        peer.settimeout(IPC_TIMEOUT)
         peer.connect(os.environ['NIRI_SOCKET'])
         peer.sendall((json.dumps(request)+'\n').encode())
         data = bytearray()
@@ -135,12 +138,24 @@ class Preview:
         self.candidate = outputs.edit(self.graph, config.path_key(self.path), request, config)
         config.Graph(self.main, replacements={config.path_key(self.path):self.candidate}).validate()
         self.graph.unchanged()
-        self.desired = {}
-        self.before = {}
         self.changed = False
         self.published = False
-        rows = outputs.inspect(self.graph, config.path_key(self.path))
-        for patch in request['outputs']:
+        self.plan(request['outputs'], outputs.inspect(self.graph, config.path_key(self.path)))
+
+    def plan(self, patches, rows):
+        """Sets each connected output's target and its state to restore, then checks the final layout."""
+        self.desired = {}
+        self.before = {}
+
+        def target(name, settings):
+            self.desired[name] = settings
+            prior = live_settings(self.original[name])
+            row = next((r for r in rows if outputs.matches(r['identifier'], dict(self.original[name],name=name))), None)
+            # Saved policy is authoritative. A live VRR bool cannot identify on-demand.
+            prior['vrr'] = row['settings'].get('vrr','off') if row else 'on' if self.original[name].get('vrr_enabled') else 'off'
+            self.before[name] = prior
+
+        for patch in patches:
             if patch.get('delete'): continue
             matches = [name for name, data in self.original.items() if outputs.matches(patch['identifier'], dict(data,name=name))]
             if not matches:
@@ -150,19 +165,20 @@ class Preview:
             name = matches[0]
             if patch.get('identity') and outputs.identity(patch['identity']) != outputs.identity(self.original[name]):
                 raise ValueError('The display connected to this output changed; reload before applying')
-            self.desired[name] = patch['settings']
-            prior = live_settings(self.original[name])
-            row = next((r for r in rows if outputs.matches(r['identifier'], dict(self.original[name],name=name))), None)
-            # Saved policy is authoritative. A live VRR bool cannot identify on-demand.
-            prior['vrr'] = row['settings'].get('vrr','off') if row else 'on' if self.original[name].get('vrr_enabled') else 'off'
-            self.before[name] = prior
             settings = patch['settings']
+            target(name, settings)
             if settings.get('enabled',True):
                 if not settings.get('mode'): raise ValueError('Select an available display mode')
                 wanted = parse_mode(settings['mode'])
                 if not any(m['width']==wanted['width'] and m['height']==wanted['height'] and (wanted['refresh'] is None or m['refresh_rate']==round(wanted['refresh']*1000)) for m in self.original[name]['modes']):
                     raise ValueError('The selected mode is no longer available')
                 if settings.get('vrr','off')!='off' and not self.original[name].get('vrr_supported'): raise ValueError('Variable refresh rate is not supported')
+        # Keep reloads the saved layout, which also clears runtime overrides such as the
+        # display guard's origin shift. Untouched outputs end where their saved settings
+        # put them (and where the panel draws them), so preview and check them there.
+        for name, data in self.original.items():
+            row = next((r for r in rows if outputs.matches(r['identifier'], dict(data,name=name))), None)
+            if name not in self.desired and row and not verified(row['settings'], data): target(name, row['settings'])
         final = {name:self.desired.get(name,live_settings(data)) for name,data in self.original.items()}
         enabled = [s for s in final.values() if s.get('enabled',True)]
         if not enabled: raise ValueError('At least one connected display must remain enabled')
