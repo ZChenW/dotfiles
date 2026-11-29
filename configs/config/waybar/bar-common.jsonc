@@ -19,8 +19,7 @@
     ],
     "modules-center": [
         "custom/left_div#3",
-        "bluetooth",
-        "network",
+        "tray#netbt",
         "custom/wfrec",
         "custom/screenshot",
         "custom/left_div#2",

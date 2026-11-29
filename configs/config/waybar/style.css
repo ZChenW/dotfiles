@@ -331,6 +331,13 @@ window#waybar.empty #window {
   background-color: @surface_bright;
 }
 
+/* 中间的蓝牙/网络托盘：和右侧录屏、截图同一色带；18px 图标 + 12px 间距
+   + 两侧 6px 内边距，正好对齐其他图标的 30px 格宽。 */
+#tray.netbt {
+  padding: 0 0.33em; /* 6px */
+  background-color: @surface_container_high;
+}
+
 #custom-left_div.4 {
   background-color: @secondary_container;
   color: @surface_container_high;

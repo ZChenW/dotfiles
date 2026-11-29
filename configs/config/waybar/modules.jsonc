@@ -51,10 +51,24 @@
   "tray": {
     "icon-size": 22,
     "spacing": 7,
+    // 蓝牙和网络图标放在中间的 tray#netbt，这里不再重复显示。
+    "ignore-list": ["blueman", "nm_applet", "nm-applet"],
     // 自定义图标
     //"icons": {
     //     "blueman": "@CONFIG_HOME@/waybar/logo/bluetooth.png",
     //},
+  },
+  //中间只放 blueman 和 nm-applet 的托盘图标（左键/右键都是它们自己的图形界面）。
+  //没有白名单，只能把其他图标都排除：KDE/Qt、Electron、fcitx 等托盘的服务路径
+  //都带 StatusNotifierItem，ayatana 应用靠类别排除。
+  "tray#netbt": {
+    "icon-size": 18,
+    "spacing": 12,
+    "ignore-list": ["StatusNotifierItem", "ApplicationStatus", "Communications", "Fcitx"],
+    "orders": {
+      "blueman": 1,
+      "nm-applet": 2,
+    },
   },
   //工作区和窗口名字
   "niri/workspaces": {
