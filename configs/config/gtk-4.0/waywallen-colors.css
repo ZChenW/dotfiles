@@ -1,0 +1,3 @@
+/* Seed only: waywallen-theme-sync replaces this file with colours from the
+   wallpaper. It exists so gtk.css's @import resolves before the first run.
+   Update and Snapshot leave it alone (DOTFILES_GENERATED_FILES). */

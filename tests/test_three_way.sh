@@ -50,12 +50,37 @@ files = data['files']
 assert '.config/waybar/style.css' in files, sorted(files)[:5]
 assert '.zshrc' in files
 for generated in ('.config/waybar/colors.css', '.config/wlogout/colors.css',
-                  '.config/kitty/matugen.conf', '.config/cava/config'):
+                  '.config/kitty/matugen.conf', '.config/cava/config',
+                  '.config/gtk-3.0/waywallen-colors.css', '.config/gtk-4.0/waywallen-colors.css'):
     assert generated not in files, 'generated file recorded: ' + generated
 assert data['profile'] and data['host'] == 'fresh-host'
 PY
 style="$XDG_CONFIG_HOME/waybar/style.css"
 mako="$XDG_CONFIG_HOME/mako/config"
+
+echo '==> the GTK colour files are seeded once, then left to waywallen'
+# gtk.css imports waywallen-colors.css; until waywallen-theme-sync writes it,
+# an empty seed keeps GTK from warning about a missing import.
+for gtk in gtk-3.0 gtk-4.0; do
+    cmp -s "$repo/configs/config/$gtk/waywallen-colors.css" "$XDG_CONFIG_HOME/$gtk/waywallen-colors.css" ||
+        fail "$gtk/waywallen-colors.css was not seeded"
+    printf '@define-color accent_color #123456;\n' >"$XDG_CONFIG_HOME/$gtk/waywallen-colors.css"
+done
+update || fail "update after the seed failed"
+for gtk in gtk-3.0 gtk-4.0; do
+    grep -Fq '#123456' "$XDG_CONFIG_HOME/$gtk/waywallen-colors.css" ||
+        fail "update overwrote the generated $gtk colours"
+done
+(
+    # shellcheck source=scripts/snapshot.sh
+    source "$repo/scripts/snapshot.sh"
+    for mapping in "${SNAPSHOT_MAPPINGS[@]}"; do
+        IFS='|' read -r mode src _dest _required <<<"$mapping"
+        case "$mode|$src" in
+            dir\|*/gtk-[34].0 | *waywallen-colors.css) echo "Snapshot captures $src" >&2; exit 1 ;;
+        esac
+    done
+) || fail "Snapshot would capture the generated GTK colours"
 
 echo '==> local change kept, repo change applied, untracked file kept'
 printf '/* mine */\n' >>"$style"

@@ -15,6 +15,8 @@ DOTFILES_GENERATED_FILES=(
     "desktop|wlogout|colors.css|seed"
     "desktop|niri|theme-colors.kdl|"
     "desktop|fcitx5|conf/cached_layouts|seed"
+    "desktop|gtk-3.0|waywallen-colors.css|seed"
+    "desktop|gtk-4.0|waywallen-colors.css|seed"
     "terminal|kitty|matugen.conf|seed"
     "terminal|cava|config|seed"
 )

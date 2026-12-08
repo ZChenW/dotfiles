@@ -355,11 +355,12 @@ and rewrites `~/.config/matugen/config.toml` on each run.
 
 Files it generates are preserved during update and never captured by a
 snapshot: `waybar/colors.css`, `wlogout/colors.css`, `niri/theme-colors.kdl`,
-`kitty/matugen.conf` and `cava/config`, plus fcitx5's
-`conf/cached_layouts`. The list is `DOTFILES_GENERATED_FILES` in
-`scripts/portability.sh`; committed copies are only seeds for a machine that
-has none yet. `~/.config/swaylock/config` and the GTK `waywallen-colors.css`
-files are generated too (never in the repo). The swaylock file uses
+`kitty/matugen.conf`, `cava/config` and the GTK `waywallen-colors.css`
+files, plus fcitx5's `conf/cached_layouts`. The list is
+`DOTFILES_GENERATED_FILES` in `scripts/portability.sh`; committed copies are
+only seeds for a machine that has none yet (the GTK seeds are empty, so
+`gtk.css`'s `@import` resolves before waywallen first runs).
+`~/.config/swaylock/config` is generated too (never in the repo); it uses
 `swaylock-effects` options, so plain `swaylock` cannot read it. Nothing is
 themed until waywallen runs, which `autostart/waywallen.desktop` takes care
 of at login.
