@@ -30,9 +30,13 @@ class AudioControlsTest(unittest.TestCase):
         self.env = dict(os.environ, PATH=self.tmp.name + ':' + os.environ['PATH'])
 
     def visible_modules(self):
+        # Waybar merges the included files, so a group may be defined in
+        # either (the pill groups live in bar-common.jsonc).
+        merged = {**self.config, **self.bar}
+
         def visit(name):
-            if name.startswith('group/') and name in self.config:
-                group = self.config[name]
+            if name.startswith('group/') and name in merged:
+                group = merged[name]
                 children = group['modules']
                 if 'drawer' in group:
                     children = children[:1]
