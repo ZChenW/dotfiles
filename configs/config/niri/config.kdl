@@ -359,8 +359,10 @@ binds {
     // Suggested binds for running programs: terminal, app launcher, screen locker.
     Mod+T hotkey-overlay-title="Open Kitty (switch: kitty-mode)" { spawn "kitty-mode" "launch"; }
     Mod+Shift+T repeat=false hotkey-overlay-title="Herdr 快捷键速查" { spawn "herdr-keys"; }
-    Mod+Alt+V repeat=false hotkey-overlay-title="Voxtype: start/stop voice typing" { spawn "voxtype" "record" "toggle"; }
-    Mod+Alt+C repeat=false hotkey-overlay-title="Voxtype: cancel voice typing" { spawn "voxtype" "record" "cancel"; }
+    // voxtype is optional (installed by hand). niri 26.04 leaks a hung helper
+    // process for every bare `spawn` of a missing binary, so check first.
+    Mod+Alt+V repeat=false hotkey-overlay-title="Voxtype: start/stop voice typing" { spawn-sh "command -v voxtype >/dev/null 2>&1 && exec voxtype record toggle"; }
+    Mod+Alt+C repeat=false hotkey-overlay-title="Voxtype: cancel voice typing" { spawn-sh "command -v voxtype >/dev/null 2>&1 && exec voxtype record cancel"; }
     Mod+D hotkey-overlay-title="Application Launcher" { spawn "fuzzel"; }
     Super+Alt+L hotkey-overlay-title="Lock the Screen" { spawn "idlectl" "lock"; }
 
