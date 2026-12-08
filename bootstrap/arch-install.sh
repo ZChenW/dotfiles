@@ -141,13 +141,95 @@ gpu_packages() {
     echo "${pkgs[*]}"
 }
 
+# archiso_param NAME: the value of NAME=... on the kernel command line.
+archiso_param() {
+    local word cmdline=${ARCHISO_CMDLINE_FILE:-/proc/cmdline}
+    local -a words=()
+    [[ -r $cmdline ]] || return 1
+    read -r -a words <"$cmdline" || true
+    for word in "${words[@]}"; do
+        if [[ $word == "$1="?* ]]; then
+            printf '%s\n' "${word#*=}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# has_archiso_marker DEV FSTYPE UUID: DEV holds archiso's /boot/UUID.uuid. A
+# DEV that is not mounted is mounted read-only on a temporary directory.
+has_archiso_marker() {
+    local dev=$1 fstype=$2 marker="boot/$3.uuid" mounted dir found=false
+    mounted=$(findmnt -rno TARGET --source "$dev" 2>/dev/null) || mounted=
+    if [[ -n $mounted ]]; then
+        [[ -f ${mounted%%$'\n'*}/$marker ]] && return 0
+        return 1
+    fi
+    dir=$(mktemp -d) || return 1
+    if mount -t "$fstype" -o ro "$dev" "$dir" 2>/dev/null; then
+        [[ -f $dir/$marker ]] && found=true
+        umount "$dir" 2>/dev/null || true
+    fi
+    rmdir "$dir" 2>/dev/null || true
+    $found
+}
+
+# live_medium: the device the live ISO booted from, or nothing. With
+# copytoram (archiso's default when RAM allows) the medium is unmounted once
+# the root image is in RAM, so look it up the way archiso's initramfs did.
+live_medium() {
+    local src dev_disk=${ARCHISO_DEV_DISK_DIR:-/dev/disk} uuid label name fstype
+    src=$(findmnt -no SOURCE "${ARCHISO_RUN_DIR:-/run/archiso}/bootmnt" 2>/dev/null) || src=
+    if [[ -n $src ]]; then
+        printf '%s\n' "$src"
+        return 0
+    fi
+    if src=$(archiso_param archisodevice); then
+        printf '%s\n' "$src"
+        return 0
+    fi
+    if uuid=$(archiso_param archisosearchuuid); then
+        # A dd-written ISO has this as its ISO 9660 file system UUID.
+        if [[ -e $dev_disk/by-uuid/$uuid ]]; then
+            printf '%s\n' "$dev_disk/by-uuid/$uuid"
+            return 0
+        fi
+        # Copied onto a stick, the ISO's files keep the marker file.
+        while read -r name fstype; do
+            [[ $fstype == vfat || $fstype == iso9660 ]] || continue
+            if has_archiso_marker "$name" "$fstype" "$uuid"; then
+                printf '%s\n' "$name"
+                return 0
+            fi
+        done < <(lsblk -rpno NAME,FSTYPE 2>/dev/null || true)
+    fi
+    if label=$(archiso_param archisolabel) && [[ -e $dev_disk/by-label/$label ]]; then
+        printf '%s\n' "$dev_disk/by-label/$label"
+        return 0
+    fi
+    return 1
+}
+
 # The disk holding the live USB, so it is never offered as a target. The ISO
 # may sit on the disk itself, a partition, or Ventoy's device-mapper node, so
-# walk up the device chain to the whole disk.
-live_disk() {
+# walk up the device chain to the whole disk. Every disk prompt asks, so the
+# answer is found once and kept in LIVE_DISK.
+LIVE_DISK=
+LIVE_DISK_RESOLVED=false
+resolve_live_disk() {
+    $LIVE_DISK_RESOLVED && return 0
     local src
-    src=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null) || return 0
-    lsblk -nslpo NAME,TYPE "$src" 2>/dev/null | awk '$2 == "disk" { print $1; exit }'
+    LIVE_DISK=
+    if src=$(live_medium); then
+        LIVE_DISK=$(lsblk -nslpo NAME,TYPE "$src" 2>/dev/null |
+            awk '$2 == "disk" { print $1; exit }') || true
+    fi
+    LIVE_DISK_RESOLVED=true
+}
+
+live_disk() {
+    resolve_live_disk
+    [[ -z $LIVE_DISK ]] || printf '%s\n' "$LIVE_DISK"
 }
 
 ram_gib() {
@@ -155,7 +237,8 @@ ram_gib() {
 }
 
 valid_disk() {
-    [[ $1 != "$(live_disk)" ]] || return 1
+    resolve_live_disk
+    [[ $1 != "$LIVE_DISK" ]] || return 1
     $DRY_RUN || [[ $(lsblk -dno TYPE "$1" 2>/dev/null) == disk ]]
 }
 valid_hostname() { [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; }
@@ -227,9 +310,9 @@ preflight() {
 ask_questions() {
     say "Disks"
     lsblk -e 7,11 -o NAME,SIZE,TYPE,FSTYPE,LABEL,MODEL
-    local live
-    live=$(live_disk)
-    [[ -z $live ]] || echo "(the live USB $live is not an option)"
+    # Not in a subshell, so the answer is kept for every disk prompt.
+    resolve_live_disk
+    [[ -z $LIVE_DISK ]] || echo "(the live USB $LIVE_DISK is not an option)"
     echo
 
     ask ARCH_INSTALL_DISK "Disk to ERASE for Arch, e.g. /dev/nvme0n1" "" valid_disk

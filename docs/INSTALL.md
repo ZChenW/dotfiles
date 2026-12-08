@@ -24,8 +24,13 @@ Before booting the ISO on a machine that also runs Windows:
   the BitLocker prompt.
 
 Run it from the Arch live ISO booted in UEFI mode. The ISO can be written to
-a USB stick, or copied as a file onto a Ventoy stick; either way the script
-recognizes the stick and never offers it as a target.
+a USB stick, copied as a file onto a Ventoy stick, or have its files extracted
+onto a FAT32 stick; in each case the script recognizes the stick and never
+offers it as a target, also after archiso has copied itself to RAM and
+unmounted the stick (`copytoram`, its default when there is enough RAM). To
+find it then, the script reads `archisodevice`, `archisosearchuuid` or
+`archisolabel` from the kernel command line, mounting only FAT and ISO 9660
+file systems, read-only, to look for the ISO's UUID file.
 
 ```bash
 iwctl station wlan0 connect <SSID>     # Wi-Fi only; wired works by itself

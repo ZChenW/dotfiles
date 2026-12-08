@@ -74,6 +74,130 @@ fi
 valid_disk /dev/nvme0n1
 DRY_RUN=false
 unset -f findmnt lsblk
+LIVE_DISK_RESOLVED=false
+
+fixture_dir="$(mktemp -d)"
+trap 'rm -rf "$fixture_dir"' EXIT
+archiso_uuid=2026-12-01-16-10-24-00
+mount_log="$fixture_dir/mount.log"
+ARCHISO_DEV_DISK_DIR="$fixture_dir/dev-disk"
+ARCHISO_CMDLINE_FILE="$fixture_dir/cmdline"
+ARCHISO_RUN_DIR="$fixture_dir/run-archiso"
+mkdir -p "$ARCHISO_DEV_DISK_DIR/by-uuid" "$ARCHISO_DEV_DISK_DIR/by-label"
+copytoram_cmdline="initrd=\\arch\\boot\\x86_64\\initramfs-linux.img archisobasedir=arch archisosearchuuid=$archiso_uuid"
+
+# Stubs for a machine with a Windows disk, a btrfs disk and the stick on sda.
+lsblk() {
+    case "$*" in
+        "-rpno NAME,FSTYPE")
+            printf '%s\n' '/dev/nvme0n1p1 vfat' '/dev/nvme0n1p3 ntfs' \
+                '/dev/nvme1n1p2 btrfs' '/dev/zram0 ' '/dev/sda1 vfat'
+            ;;
+        "-nslpo NAME,TYPE /dev/sda1" | "-nslpo NAME,TYPE $ARCHISO_DEV_DISK_DIR/"*)
+            printf '%s\n' '/dev/sda1 part' '/dev/sda disk'
+            ;;
+        "-nslpo NAME,TYPE /dev/sr0")
+            printf '%s\n' '/dev/sr0 rom'
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+# mount -t TYPE -o ro DEV DIR; only sda1 carries the archiso marker file.
+mount() {
+    local dev="${*: -2:1}" dir="${*: -1}"
+    printf 'mount %s\n' "$*" >>"$mount_log"
+    if [[ $dev == /dev/sda1 ]]; then
+        mkdir -p "$dir/boot"
+        : >"$dir/boot/$archiso_uuid.uuid"
+    fi
+}
+umount() {
+    printf 'umount %s\n' "$1" >>"$mount_log"
+    rm -rf "${1:?}/boot"
+}
+reset_live_disk() {
+    LIVE_DISK_RESOLVED=false
+    LIVE_DISK=
+    rm -f "$mount_log" "$ARCHISO_DEV_DISK_DIR"/by-uuid/* "$ARCHISO_DEV_DISK_DIR"/by-label/*
+    : >"$mount_log"
+}
+
+echo "==> test 4b: a mounted bootmnt wins over the kernel command line"
+reset_live_disk
+findmnt() { [[ $* == "-no SOURCE $ARCHISO_RUN_DIR/bootmnt" ]] && echo /dev/sda1; }
+printf 'archisodevice=/dev/sr0 archisosearchuuid=%s\n' "$archiso_uuid" >"$ARCHISO_CMDLINE_FILE"
+expect_eq "$(live_disk)" /dev/sda
+expect_eq "$(<"$mount_log")" ""
+
+echo "==> test 4c: copytoram with a dd-written ISO is found by filesystem UUID"
+reset_live_disk
+findmnt() { return 1; }
+printf '%s\n' "$copytoram_cmdline" >"$ARCHISO_CMDLINE_FILE"
+: >"$ARCHISO_DEV_DISK_DIR/by-uuid/$archiso_uuid"
+expect_eq "$(live_disk)" /dev/sda
+expect_eq "$(<"$mount_log")" ""
+
+echo "==> test 4d: copytoram from a FAT copy is found by its UUID marker file"
+reset_live_disk
+DRY_RUN=true
+if valid_disk /dev/sda; then
+    echo "Expected the live USB found through its marker file to be rejected" >&2
+    exit 1
+fi
+expect_eq "$LIVE_DISK" /dev/sda
+mounts_after_first_prompt="$(grep -c '^mount ' "$mount_log")"
+valid_disk /dev/nvme0n1
+valid_disk /dev/nvme1n1
+expect_eq "$(grep -c '^mount ' "$mount_log")" "$mounts_after_first_prompt"
+DRY_RUN=false
+expect_contains "$(<"$mount_log")" "mount -t vfat -o ro /dev/sda1 "
+expect_absent "$(<"$mount_log")" "ntfs"
+expect_absent "$(<"$mount_log")" "btrfs"
+expect_absent "$(<"$mount_log")" "zram"
+expect_eq "$(grep -c '^mount ' "$mount_log")" "$(grep -c '^umount ' "$mount_log")"
+while read -r _ mounted_dir; do
+    if [[ -e $mounted_dir ]]; then
+        echo "Temporary mount directory was left behind: $mounted_dir" >&2
+        exit 1
+    fi
+done < <(grep '^umount ' "$mount_log")
+
+echo "==> test 4e: an already mounted stick is checked where it is mounted"
+reset_live_disk
+mkdir -p "$fixture_dir/automount/boot"
+: >"$fixture_dir/automount/boot/$archiso_uuid.uuid"
+findmnt() { [[ $* == "-rno TARGET --source /dev/sda1" ]] && echo "$fixture_dir/automount"; }
+expect_eq "$(live_disk)" /dev/sda
+expect_absent "$(<"$mount_log")" "/dev/sda1"
+findmnt() { return 1; }
+
+echo "==> test 4f: archisodevice and archisolabel name the medium too"
+reset_live_disk
+printf 'archisobasedir=arch archisodevice=/dev/sda1\n' >"$ARCHISO_CMDLINE_FILE"
+expect_eq "$(live_disk)" /dev/sda
+reset_live_disk
+printf 'archisobasedir=arch archisolabel=ARCH_202612\n' >"$ARCHISO_CMDLINE_FILE"
+: >"$ARCHISO_DEV_DISK_DIR/by-label/ARCH_202612"
+expect_eq "$(live_disk)" /dev/sda
+
+echo "==> test 4g: nothing found means no disk is held back"
+reset_live_disk
+printf 'BOOT_IMAGE=/vmlinuz-linux root=UUID=1234 rw quiet\n' >"$ARCHISO_CMDLINE_FILE"
+expect_eq "$(live_disk)" ""
+reset_live_disk
+printf 'archisosearchuuid=1999-01-01-00-00-00-00\n' >"$ARCHISO_CMDLINE_FILE"
+expect_eq "$(live_disk)" ""
+DRY_RUN=true
+valid_disk /dev/sda
+DRY_RUN=false
+reset_live_disk
+rm -f "$ARCHISO_CMDLINE_FILE"
+expect_eq "$(live_disk)" ""
+unset -f findmnt lsblk mount umount
+unset ARCHISO_DEV_DISK_DIR ARCHISO_CMDLINE_FILE ARCHISO_RUN_DIR
+LIVE_DISK_RESOLVED=false
 
 echo "==> test 5: plain install on a SATA disk"
 out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no)"
