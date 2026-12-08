@@ -95,6 +95,10 @@ expect_contains "$out" "profile=lightweight"
 expect_absent "$out" "cryptsetup"
 expect_absent "$out" "sd-encrypt"
 expect_absent "$out" "error:"
+# Without ARCH_INSTALL_AUTHORIZED_KEYS nothing about SSH login changes.
+expect_absent "$out" "SSH:"
+expect_absent "$out" "authorized_keys"
+expect_absent "$out" "sshd"
 
 echo "==> test 6: encrypted install hides both passwords"
 out="$(dry_run ARCH_INSTALL_DISK=/dev/nvme7n1 ARCH_INSTALL_ENCRYPT=yes ARCH_INSTALL_LUKS_PASSWORD='disk secret')"
@@ -141,5 +145,60 @@ fi
 out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no ARCH_INSTALL_PROFILE=personal)"
 expect_contains "$out" "profile=personal"
 expect_contains "$out" "install.sh --install-profile personal --yes"
+
+echo "==> test 11: only OpenSSH public key lines are accepted as authorized keys"
+for keys in \
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKey me@laptop" \
+    "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ" \
+    "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY" \
+    "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29t" \
+    "sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNh" \
+    $'ssh-ed25519 AAAAone a@b\n\nssh-rsa AAAAtwo c@d\n'; do
+    if ! valid_authorized_keys "$keys"; then
+        echo "Expected public keys to be accepted: $keys" >&2
+        exit 1
+    fi
+done
+for keys in \
+    "hello" \
+    "-----BEGIN OPENSSH PRIVATE KEY-----" \
+    $'ssh-ed25519 AAAAone a@b\nnot a key' \
+    "ssh-ed25519" \
+    $'\n\n'; do
+    if valid_authorized_keys "$keys"; then
+        echo "Expected a non-public-key value to be rejected: $keys" >&2
+        exit 1
+    fi
+done
+
+echo "==> test 12: a bad ARCH_INSTALL_AUTHORIZED_KEYS stops before any command"
+if out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no \
+    ARCH_INSTALL_AUTHORIZED_KEYS='-----BEGIN OPENSSH PRIVATE KEY-----')"; then
+    echo "Expected a private key to be rejected" >&2
+    exit 1
+fi
+expect_contains "$out" "ARCH_INSTALL_AUTHORIZED_KEYS"
+expect_absent "$out" "+ "
+expect_absent "$out" "PRIVATE KEY"
+
+echo "==> test 13: authorized keys give key-only SSH login after reboot"
+keys=$'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOne one@host\nssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQTwo two@host'
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no ARCH_INSTALL_AUTHORIZED_KEYS="$keys")"
+expect_contains "$out" "SSH:       key login for tester (2 keys); passwords off"
+expect_contains "$out" "+ install -d -m 700 /mnt/home/tester/.ssh"
+expect_contains "$out" "+ write /mnt/home/tester/.ssh/authorized_keys (mode 600)"
+expect_contains "$out" "    | ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOne one@host"
+expect_contains "$out" "    | ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQTwo two@host"
+expect_contains "$out" "+ write /mnt/etc/ssh/sshd_config.d/10-dotfiles-keys-only.conf (mode 644)"
+expect_contains "$out" "    | PasswordAuthentication no"
+expect_contains "$out" "    | KbdInteractiveAuthentication no"
+expect_contains "$out" "    | PermitRootLogin no"
+expect_contains "$out" "+ arch-chroot /mnt systemctl enable sshd.service"
+expect_contains "$out" "chown -R tester:tester /home/tester/Projects /home/tester/.dotfiles-first-boot /home/tester/.zprofile /home/tester/.ssh"
+expect_absent "$out" "login secret"
+
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no \
+    ARCH_INSTALL_AUTHORIZED_KEYS="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOne one@host")"
+expect_contains "$out" "SSH:       key login for tester (1 key); passwords off"
 
 echo "All arch-install tests passed."

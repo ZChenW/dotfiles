@@ -166,6 +166,21 @@ valid_yes_no() { [[ $1 == yes || $1 == no ]]; }
 valid_number() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 valid_home() { [[ $1 == /* && $1 != / && $1 != *$'\n'* && $1 != *'|'* ]]; }
 
+# valid_authorized_keys VALUE: one or more OpenSSH public key lines, blank
+# lines allowed. A private key or anything else is refused.
+valid_authorized_keys() {
+    local line keys=0
+    while IFS= read -r line; do
+        [[ -z ${line//[[:space:]]/} ]] && continue
+        [[ $line =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)[[:space:]]+[A-Za-z0-9+/=]+([[:space:]].*)?$ ]] ||
+            return 1
+        keys=$((keys + 1))
+    done <<<"$1"
+    ((keys > 0))
+}
+
+count_keys() { grep -c '[^[:space:]]' <<<"$1"; }
+
 # ask VAR QUESTION DEFAULT CHECK: prompt unless VAR is already set.
 ask() {
     local var=$1 question=$2 default=$3 check=$4 reply
@@ -233,6 +248,12 @@ ask_questions() {
     # Swap as large as RAM so hibernate always fits.
     ARCH_INSTALL_SWAP_GIB=${ARCH_INSTALL_SWAP_GIB:-$(ram_gib)}
     valid_number "$ARCH_INSTALL_SWAP_GIB" || die "ARCH_INSTALL_SWAP_GIB=$ARCH_INSTALL_SWAP_GIB is not valid"
+    # Never asked for: only a remote installer passes it. The value is not
+    # echoed, since a mistake could be a private key.
+    if [[ -n ${ARCH_INSTALL_AUTHORIZED_KEYS:-} ]]; then
+        valid_authorized_keys "$ARCH_INSTALL_AUTHORIZED_KEYS" ||
+            die "ARCH_INSTALL_AUTHORIZED_KEYS must be OpenSSH public key lines (ssh-ed25519, ssh-rsa, ecdsa-sha2-*, sk-*)"
+    fi
 }
 
 detect_hardware() {
@@ -255,6 +276,12 @@ show_plan_and_confirm() {
   Boot:      GRUB, with Windows or other systems found by os-prober
   Then:      first login on tty1 runs ./install.sh --install-profile $ARCH_INSTALL_PROFILE --yes
 EOF
+    if [[ -n ${ARCH_INSTALL_AUTHORIZED_KEYS:-} ]]; then
+        local keys
+        keys=$(count_keys "$ARCH_INSTALL_AUTHORIZED_KEYS")
+        printf '  SSH:       key login for %s (%s key%s); passwords off\n' \
+            "$ARCH_INSTALL_USER" "$keys" "$( ((keys == 1)) || echo s)"
+    fi
     if lsblk -no FSTYPE "$disk" 2>/dev/null | grep -qiE 'ntfs|bitlocker'; then
         echo
         echo "  !! $disk has Windows (NTFS/BitLocker) partitions. They will be destroyed."
@@ -394,7 +421,27 @@ EOF
     in_target git clone "$DOTFILES_REPO" "$home/Projects/dotfiles"
     in_target git -C "$home/Projects/dotfiles" remote set-url --push origin "$DOTFILES_PUSH_URL"
     write_first_boot
-    in_target chown -R "$user:$user" "$home/Projects" "$home/.dotfiles-first-boot" "$home/.zprofile"
+    local -a owned=("$home/Projects" "$home/.dotfiles-first-boot" "$home/.zprofile")
+    if [[ -n ${ARCH_INSTALL_AUTHORIZED_KEYS:-} ]]; then
+        configure_ssh_keys
+        owned+=("$home/.ssh")
+    fi
+    in_target chown -R "$user:$user" "${owned[@]}"
+}
+
+# Key-only SSH for the new user, so a remote installer can reach the system
+# after the reboot. The drop-in sorts before Arch's 99-archlinux.conf, and
+# sshd keeps the first value it reads.
+configure_ssh_keys() {
+    local home=$ARCH_INSTALL_HOME
+    run install -d -m 700 "$TARGET$home/.ssh"
+    write_file "$home/.ssh/authorized_keys" 600 <<<"$ARCH_INSTALL_AUTHORIZED_KEYS"
+    write_file /etc/ssh/sshd_config.d/10-dotfiles-keys-only.conf 644 <<'EOF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+EOF
+    in_target systemctl enable sshd.service
 }
 
 write_first_boot() {

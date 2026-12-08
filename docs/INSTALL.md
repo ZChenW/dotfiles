@@ -49,6 +49,16 @@ ssh -t root@<ip> bash arch-install.sh      # -t: the prompts need a terminal
 Type the passwords yourself. The live password and SSH host key are new on
 every boot; `-o UserKnownHostsFile=/dev/null` keeps them out of known_hosts.
 
+To keep working from that computer after the reboot, pass its public key; the
+new system then accepts key login for the new user over SSH (passwords off):
+
+```bash
+ssh -t root@<ip> ARCH_INSTALL_AUTHORIZED_KEYS="'$(cat ~/.ssh/id_ed25519.pub)'" bash arch-install.sh
+```
+
+Once the system has rebooted, connect as `<user>@<ip>`. The LUKS password and
+the first tty1 login still happen at the machine itself.
+
 It asks for the disk, hostname, user name, password, whether to encrypt, the
 time zone and the installation profile, prints a plan, and erases the disk
 only after you type the disk name. It never touches other disks. With Windows
@@ -96,6 +106,15 @@ adds kernel parameters. Erasing still needs `ARCH_INSTALL_CONFIRM=<disk>`.
 There is no default user name. `ARCH_INSTALL_HOME` optionally chooses an
 absolute home directory (default `/home/<user>`). The existing time-zone prompt
 is a user choice. Existing users can run `install.sh` from any home directory.
+
+`ARCH_INSTALL_AUTHORIZED_KEYS` is never asked for. When it holds one or more
+OpenSSH public key lines (`ssh-ed25519`, `ssh-rsa`, `ecdsa-sha2-*`,
+`sk-ssh-ed25519@openssh.com` or `sk-ecdsa-sha2-nistp256@openssh.com`), they
+become the new user's `~/.ssh/authorized_keys` (directory 700, file 600),
+`sshd` is enabled, and `/etc/ssh/sshd_config.d/10-dotfiles-keys-only.conf`
+turns off password and keyboard-interactive login and root login. Any other
+value, such as a private key, stops the script before anything is changed.
+Without it, `sshd` stays off as before.
 
 If anything fails, run the script again; it unmounts and starts over. Because
 root is locked, repairs that need a root shell are done from the live ISO.
