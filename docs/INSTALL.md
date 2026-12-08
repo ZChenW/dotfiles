@@ -226,6 +226,9 @@ operations or `--debug` for raw commands.
 | `./install.sh --no-aur` | Skip AUR packages |
 | `./install.sh --export-packages` | Regenerate `packages/*.txt` from this machine |
 | `./install.sh --doctor` | Diagnostics only (tools, configs, backups, validation) |
+| `./install.sh --status` | Read only: which managed files are in sync, changed here, changed in the repo, or both |
+| `./install.sh --update --force` | Update even where a file changed on both sides (backups kept) |
+| `./install.sh --snapshot --host-only` | Capture only this machine's `configs/hosts/<hostname>/` fragments |
 | `./install.sh --uninstall` | Safe uninstall: archive then remove managed configs |
 | `./install.sh --uninstall restore` | Run the latest install `rollback.sh` |
 | `./install.sh --uninstall purge` / `--purge` | Remove managed configs and all install backups |
@@ -264,7 +267,8 @@ There is one desktop: niri with Waybar. The earlier Waybar/QuickShell switcher
 (`desktop-shell`) is retired; an install or update removes its launcher,
 completion and the old Wallpaper Console theme hook from `~/.local`.
 
-Two pieces are installed separately and only referenced here:
+These pieces are installed separately (see "External tools" below) and only
+referenced here:
 
 - **IdleFlow** owns idle timeouts, locking and the idle hibernate. niri, Waybar
   and the power menu lock through `idlectl lock`; nothing else may run its own
@@ -300,8 +304,10 @@ x86_64 Arch. The unpatched distribution/AUR library has an event-stream bug;
 see [the patch notes](../tools/niri-taskbar/README.md).
 
 To add a machine, install normally, configure its displays/Waybar, then run
-`./install.sh --snapshot --no-commit` from a clean checkout and review the new
-`configs/hosts/<hostname>/` files. Output layouts, niri GPU overrides, Waybar
+`./install.sh --snapshot --host-only --no-commit` from a clean checkout and
+review the new `configs/hosts/<hostname>/` files. `--host-only` captures only
+the machine fragments; a full Snapshot from a new machine would also publish
+its shared files, which may lag behind the repo. Output layouts, niri GPU overrides, Waybar
 output selection and brightness device files are captured there automatically.
 Use `niri/outputs.kdl` plus `niri/machine.kdl`, included with `optional=true`
 (niri 26.04+). Overlays accept only the machine fragments listed in
@@ -450,6 +456,20 @@ never uses `git add .`.
 
 Use `--no-commit` to update files only, `--commit` to commit without pushing, and `--push` to request commit+push explicitly.
 
+Snapshot compares every live file with the repo and with what the last install
+or Update put there (the install record, below):
+
+- changed here, unchanged in the repo: captured;
+- unchanged here, changed in the repo: the repo file is kept, so a Snapshot
+  never reverts a newer commit or deletes a file the repo added;
+- changed on both sides: Snapshot stops before writing anything and lists the
+  files; `--snapshot --force` captures the live files anyway.
+
+Without an install record it refuses to delete repo files or to overwrite a
+file whose last commit is newer than the live copy, and says why; run
+`./install.sh --update` first, or use `--force`. Generated files and host
+fragments keep their own rules. A new machine uses `--snapshot --host-only`.
+
 ## Update From Git
 
 Use this on another machine after pushing a snapshot:
@@ -465,6 +485,30 @@ packages, and verifies the result. It never invokes Snapshot, commits, pushes,
 removes packages, runs `pacman -Syu`, or performs a full AUR upgrade. Dirty or
 diverged repositories fail without stash/reset/merge. `--with-packages` and
 `--no-snapshot-prompt` remain accepted only as compatibility no-ops.
+
+Every successful install and Update writes an install record,
+`${XDG_STATE_HOME:-~/.local/state}/dotfiles/applied.json`: the repo commit, the
+profile, the host and the sha256 of every managed file as installed. Update
+then decides per file:
+
+| Here vs record | Repo vs record | Update |
+|----------------|----------------|--------|
+| unchanged | changed | applies the repo version |
+| changed | unchanged | keeps the local file and reports "local change, not snapshotted" |
+| changed | changed | conflict: stops before changing anything and lists the files; `--force` backs them up and applies the repo |
+
+Update never deletes a file the dotfiles did not install, and generated files
+keep their rules. On a machine without a record yet, it lists the files whose
+content differs from the repo and asks first in a terminal; with `--yes` it
+stops and explains, and `--update --force` replaces them (backups kept).
+`./install.sh --update --dry-run` shows the same list without changing
+anything, and `./install.sh --status` shows the state of every managed file.
+Uninstall removes the record.
+
+The rule that keeps machines converged: change a config on one machine,
+`./install.sh --snapshot` it into the repo, then run `./install.sh --update`
+on every machine, including the one you changed. Never copy config files
+between machines by hand: Update cannot tell a hand copy from a local edit.
 
 Install software without touching configs:
 
@@ -539,10 +583,28 @@ Run diagnostics without changing configs:
 
 Doctor checks Arch OS, required tools, AUR helper presence, login shell,
 desktop tools, managed path presence/symlink safety, backup/rollback
-availability, and reuses the post-install verification checks. On machines
+availability, and reuses the post-install verification checks. It also warns
+when a program a niri bind or a Waybar module starts is not on the login PATH
+(the one niri-session imports), when an external tool below is missing, and
+prints one line of the `--status` view. On machines
 with 8 GB RAM or less and no swap/zram, it emits an advisory warning that
 Firefox, VS Code, and Codex may create memory pressure; this warning alone does
 not make Doctor fail.
+
+## External tools
+
+The desktop relies on a few programs no package provides. Doctor warns when
+one is missing from the login PATH:
+
+| Tool | What for | Install |
+|------|----------|---------|
+| `idled`, `idlectl` | IdleFlow: idle timeouts, locking, idle hibernate | `git clone https://github.com/ZChenW/IdleFlow && cd IdleFlow && ./install.sh` |
+| `waywallen` | Wallpaper daemon; every colour follows it | Download the AppImage from https://github.com/waywallen/waywallen/releases, run it with `--appimage-extract`, move `squashfs-root` to `~/.local/opt/waywallen/app` and link `~/.local/bin/waywallen` to `~/.local/opt/waywallen/app/AppRun` |
+| `herdr` | The terminal mode behind `Mod+T` (`kitty-mode herdr`) | See https://herdr.dev; `herdr update` keeps it current |
+| `clauth` | Claude account switcher (`clauth-start`) | See https://github.com/uwuclxdy/clauth |
+
+`voxtype` (voice typing, `Mod+Alt+V`) and `herdcat` are optional; their binds
+do nothing when they are missing.
 
 ## Uninstall
 

@@ -56,9 +56,12 @@ Preview first:
 ./install.sh --snapshot --no-commit  # capture only
 ./install.sh --snapshot --commit     # capture and commit
 ./install.sh --snapshot --push       # capture, ask, then commit+push
+./install.sh --snapshot --host-only  # new machine: capture only its hardware fragments
 
 ./install.sh --update                # pull and apply saved profile + configs
 ./install.sh --update --yes          # non-interactive update
+./install.sh --update --force        # also replace files changed on both sides (backed up)
+./install.sh --status                # which managed files changed here / in the repo
 
 ./install.sh --export-packages       # refresh package manifests only
 ```
@@ -90,8 +93,12 @@ Do not add a second idle daemon, locker or theme hook beside these.
   host (`uname -n`, case sensitive): niri outputs/GPU and Waybar bar/brightness
   settings. Main niri config, Waybar modules and the patched taskbar library
   stay shared. New hosts get automatic outputs and brightness discovery.
-  Configure a new machine, then run `./install.sh --snapshot --no-commit` to
+  Configure a new machine, then run `./install.sh --snapshot --host-only` to
   capture its hardware settings.
+- Machines converge through the repo only: Snapshot a change, then
+  `./install.sh --update` everywhere. Never copy config files between machines
+  by hand. Update keeps local changes, stops on conflicts, and uses an install
+  record (`~/.local/state/dotfiles/applied.json`) to tell them apart.
 - Standard is the default complete portable scope; Lightweight is the
   X230-friendly Waybar daily-development scope; Personal is the personal
   main-machine scope: personal apps and browsers without Standard's test-bench

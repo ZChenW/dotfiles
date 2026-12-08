@@ -31,3 +31,15 @@ _Avoid_: Two-way sync, snapshot
 **Snapshot**:
 The publication flow that captures a machine's managed state into the repository for other machines to consume.
 _Avoid_: Update, backup
+
+**Install record**:
+What the last successful install or Update put on a machine: the repository commit and a hash of every managed file (`applied.json`). Update and Snapshot compare the live files and the repository against it to tell a local change from a repository change.
+_Avoid_: State file, cache, base
+
+**Local change**:
+A managed file edited on this machine since its install record and not yet captured by Snapshot. Update keeps it; Snapshot publishes it.
+_Avoid_: Drift, dirty file
+
+**Conflict**:
+A managed file changed both on this machine and in the repository since the install record. Update and Snapshot stop on it unless forced.
+_Avoid_: Merge conflict
