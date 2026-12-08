@@ -10,48 +10,105 @@
     "height": 36,
     "fixed-center": true,
     "reload_style_on_change": true,
+    // 每个 group/pill#xxx 是一个胶囊（CSS #pill），胶囊之间透出壁纸。
     "modules-left": [
-        "niri/workspaces",
-        "custom/right_div#5",
-        "cffi/niri-taskbar",
-        "niri/window",
-        "custom/right_div#6"
+        "group/pill#ws",
+        "niri/window"
     ],
     "modules-center": [
-        "custom/left_div#3",
-        "tray#netbt",
-        "custom/wfrec",
-        "custom/screenshot",
-        "custom/left_div#2",
-        "custom/idle-control",
-        "custom/colorpicker",
-        "custom/displays",
-        "power-profiles-daemon",
-        "custom/left_div#11",
-        "custom/left_div#1",
+        "group/pill#tools",
         "custom/applauncher",
-        "custom/right_div#1",
-        "custom/right_div#11",
-        "clock",
-        "custom/right_div#2",
-        "custom/cava",
-        "custom/right_div#3"
+        "group/pill#clock"
     ],
     "modules-right": [
-        "custom/left_div#7",
-        "custom/updates",
-        "tray",
-        "custom/left_div#9",
-        "cpu",
-        "memory",
-        "custom/left_div#4",
-        "group/ddcutil",
-        "privacy",
-        "group/audio",
-        "group/microphone",
-        "custom/left_div#8",
-        "battery",
-        "custom/left_div#5",
-        "group/powermenu"
-    ]
+        "group/pill#tray",
+        "group/pill#stats",
+        "group/pill#media",
+        "group/pill#power"
+    ],
+    // 工作区圆点（悬停看窗口列表）+ 当前工作区的窗口图标。
+    // custom/ws-watch 不显示内容，只负责在后台更新圆点。
+    "group/pill#ws": {
+        "orientation": "inherit",
+        "modules": [
+            "custom/ws-watch",
+            "custom/ws#1",
+            "custom/ws#2",
+            "custom/ws#3",
+            "custom/ws#4",
+            "custom/ws#5",
+            "custom/ws#6",
+            "custom/ws#7",
+            "custom/ws#8",
+            "custom/ws#9",
+            "custom/win#1",
+            "custom/win#2",
+            "custom/win#3",
+            "custom/win#4",
+            "custom/win#5",
+            "custom/win#6",
+            "custom/win#7",
+            "custom/win#8",
+            "custom/win#9",
+            "custom/win#10",
+            "custom/wso#1",
+            "custom/wso#2",
+            "custom/wso#3",
+            "custom/wso#4",
+            "custom/wso#5",
+            "custom/wso#6",
+            "custom/wso#7",
+            "custom/wso#8",
+            "custom/wso#9"
+        ]
+    },
+    "group/pill#tools": {
+        "orientation": "inherit",
+        "modules": [
+            "tray#netbt",
+            "custom/wfrec",
+            "custom/screenshot",
+            "custom/idle-control",
+            "custom/colorpicker",
+            "custom/displays",
+            "power-profiles-daemon"
+        ]
+    },
+    "group/pill#clock": {
+        "orientation": "inherit",
+        "modules": [
+            "clock",
+            "custom/cava"
+        ]
+    },
+    "group/pill#tray": {
+        "orientation": "inherit",
+        "modules": [
+            "custom/updates",
+            "tray"
+        ]
+    },
+    "group/pill#stats": {
+        "orientation": "inherit",
+        "modules": [
+            "cpu",
+            "memory"
+        ]
+    },
+    "group/pill#media": {
+        "orientation": "inherit",
+        "modules": [
+            "group/ddcutil",
+            "privacy",
+            "group/audio",
+            "group/microphone"
+        ]
+    },
+    "group/pill#power": {
+        "orientation": "inherit",
+        "modules": [
+            "battery",
+            "group/powermenu"
+        ]
+    }
 }

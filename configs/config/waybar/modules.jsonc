@@ -71,14 +71,49 @@
     },
   },
   //工作区和窗口名字
-  "niri/workspaces": {
-    "format": "{icon}",
-    "format-icons": {
-      "active": "󰜋",
-      "default": "",
-    },
+  // 工作区圆点：每个工作区一个 custom 模块，鼠标停留显示这个工作区里的窗口。
+  // custom/ws-watch 跟踪 niri，把圆点 N 的内容写到
+  // $XDG_RUNTIME_DIR/waybar-niri-ws/<显示器>/N.json 并发信号 12+N 刷新；
+  // 没有这个工作区时文件不存在，圆点自动隐藏。
+  "custom/ws-watch": {
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" watch",
+    "tooltip": false,
   },
+  "custom/ws#1": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/1.json\"", "return-type": "json", "signal": 13, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 1" },
+  "custom/ws#2": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/2.json\"", "return-type": "json", "signal": 14, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 2" },
+  "custom/ws#3": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/3.json\"", "return-type": "json", "signal": 15, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 3" },
+  "custom/ws#4": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/4.json\"", "return-type": "json", "signal": 16, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 4" },
+  "custom/ws#5": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/5.json\"", "return-type": "json", "signal": 17, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 5" },
+  "custom/ws#6": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/6.json\"", "return-type": "json", "signal": 18, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 6" },
+  "custom/ws#7": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/7.json\"", "return-type": "json", "signal": 19, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 7" },
+  "custom/ws#8": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/8.json\"", "return-type": "json", "signal": 20, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 8" },
+  "custom/ws#9": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/9.json\"", "return-type": "json", "signal": 21, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click 9" },
+  // 当前工作区（本显示器上可见的那个）的窗口图标，按列顺序；左键聚焦，中键关闭。
+  // 不用 niri/workspaces 的 workspace-taskbar：它把图标按钮套在工作区按钮里，
+  // 工作区一切换外层按钮就盖住图标，点击到不了图标。
+  "custom/win#1": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-1.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 1", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 1" },
+  "custom/win#2": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-2.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 2", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 2" },
+  "custom/win#3": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-3.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 3", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 3" },
+  "custom/win#4": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-4.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 4", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 4" },
+  "custom/win#5": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-5.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 5", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 5" },
+  "custom/win#6": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-6.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 6", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 6" },
+  "custom/win#7": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-7.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 7", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 7" },
+  "custom/win#8": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-8.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 8", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 8" },
+  "custom/win#9": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-9.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 9", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 9" },
+  "custom/win#10": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/win-10.json\"", "return-type": "json", "signal": 22, "icon": true, "icon-size": 22, "icon-spacing": 0, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" focus-win 10", "on-click-middle": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" close-win 10" },
+  // 其他屏幕的工作区圆点（从左到右的屏幕顺序），排在本屏图标后面，前面有一道竖线。
+  "custom/wso#1": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-1.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 1" },
+  "custom/wso#2": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-2.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 2" },
+  "custom/wso#3": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-3.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 3" },
+  "custom/wso#4": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-4.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 4" },
+  "custom/wso#5": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-5.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 5" },
+  "custom/wso#6": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-6.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 6" },
+  "custom/wso#7": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-7.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 7" },
+  "custom/wso#8": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-8.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 8" },
+  "custom/wso#9": { "exec": "cat \"$XDG_RUNTIME_DIR/waybar-niri-ws/$WAYBAR_OUTPUT_NAME/other-9.json\"", "return-type": "json", "signal": 23, "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/niri-ws-dots.py\" click-other 9" },
   "niri/window": {
+    // 每条栏显示自己屏幕上当前窗口的标题
+    "separate-outputs": true,
     "format": "{}",
     "rewrite": {
       "(.*) - Mozilla Firefox": "🌎 $1",
@@ -291,23 +326,32 @@
     "on-scroll-down": "true"
   },
   "custom/lockscreen": {
-    "tooltip": false,
+    // 连点两次才执行：第一次点变红，4 秒内再点同一个按钮才锁屏。
     "format": "",
-    "on-click": "idlectl lock",
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" status lock",
+    "return-type": "json",
+    "signal": 24,
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" click lock",
     "on-scroll-up": "true",
     "on-scroll-down": "true"
   },
   "custom/reboot": {
-    "tooltip": false,
+    // 连点两次才执行：第一次点变红，4 秒内再点同一个按钮才重启。
     "format": "",
-    "on-click": "systemctl reboot",
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" status reboot",
+    "return-type": "json",
+    "signal": 24,
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" click reboot",
     "on-scroll-up": "true",
     "on-scroll-down": "true"
   },
   "custom/logout": {
+    // 连点两次才执行：第一次点变红，4 秒内再点同一个按钮才退出登录。
     "format": "󰈆",
-    "on-click": "niri msg action quit",
-    "tooltip": false,
+    "exec": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" status logout",
+    "return-type": "json",
+    "signal": 24,
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/power-confirm.sh\" click logout",
     "on-scroll-up": "true",
     "on-scroll-down": "true"
   },

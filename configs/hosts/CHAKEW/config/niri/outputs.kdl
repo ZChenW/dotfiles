@@ -1,5 +1,14 @@
 // Monitor layout: mode, scale and position per output.
-output "DP-8" {
+// External monitors are matched by "make model serial", so each keeps its own
+// settings whichever connector (DP-8, DP-9, ...) it comes up on.
+output "Dell Inc. AW3425DW CBYX3B4" {
+    mode "3440x1440@239.984";
+    scale 1;
+    transform "normal";
+    position x=0 y=-1;
+}
+output "Dell Inc. DELL S2725DS 3X32C94" {
+    off;
     mode "2560x1440@99.946";
     scale 1;
     transform "normal";
@@ -18,5 +27,13 @@ output "eDP-2" {
     mode "2560x1600@240.000";
     scale 1.5;
     transform "normal";
-    position x=2560 y=179;
+    position x=3440 y=-1067;
+    variable-refresh-rate on-demand=true;
 }
+
+output "Beihai Century Joint Innovation Technology Co.,Ltd P2410R 0000000000000" {
+    mode "2560x1440@144.000";
+    scale 1.0;
+    transform "normal";
+    position x=3440 y=0;
+};

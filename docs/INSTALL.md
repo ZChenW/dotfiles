@@ -301,7 +301,10 @@ To add a machine, install normally, configure its displays/Waybar, then run
 output selection and brightness device files are captured there automatically.
 Use `niri/outputs.kdl` plus `niri/machine.kdl`, included with `optional=true`
 (niri 26.04+). Overlays accept only the machine fragments listed in
-`scripts/portability.py` (`MACHINE_FILES`); other files are rejected.
+`scripts/portability.py` (`MACHINE_FILES`), plus one Waybar brightness
+fragment per connector (`waybar/brightness-<name>.jsonc`, for example
+`brightness-hdmi.jsonc`); other files are rejected. `brightness-auto.jsonc`
+is the shared default for new hosts and never moves into an overlay.
 The main niri config, Waybar modules and taskbar library always stay shared,
 so edits on CHAKEW or another machine are captured back into shared files.
 To support another machine fragment, explicitly add its path to that list.

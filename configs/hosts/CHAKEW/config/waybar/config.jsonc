@@ -15,5 +15,14 @@
             "brightness-dp.jsonc",
             "bar-common.jsonc"
         ]
+    },
+    {
+        // 第二块外接屏（P2410R）。亮度走 DDC，和 DP-8 同一套，只是换了接口名。
+        "output": "HDMI-A-2",
+        "include": [
+            "brightness-module.json",
+            "brightness-hdmi.jsonc",
+            "bar-common.jsonc"
+        ]
     }
 ]

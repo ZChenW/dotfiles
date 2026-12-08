@@ -2,23 +2,16 @@
 @import "cffi/brightness.css";
 /* @import "~/.cache/wal/colors-waybar.css"; */
 
-/* CFFI 只嵌入 group/ddcutil 抽屉，承接与 #backlight 相同的色带，避免整块挤成一坨。 */
-#cffi-brightness {
-  background-color: @surface_container_high;
-  padding: 0;
-}
-
-/* 核心逻辑：全相对单位 (em) 改造
-   基准字体大小：18px
-   如果需要整体放大缩小，只需修改下方的 18px 即可
-*/
+/* 设计：没有整条背景，模块按用途分成几个深色胶囊（bar-common.jsonc 里的
+   group/pill#xxx，CSS 里统一是 #pill），胶囊之间透出壁纸。
+   胶囊里的模块自己不铺底色，只用文字颜色区分。
+   基准字号 16.6px，其余尺寸都用 em。 */
 * {
   border: none;
   border-radius: 0;
   font-family:
     "Maple Mono NF", "Maple Mono NF CN", "Symbols Nerd Font", "Noto Sans",
     sans-serif;
-  /* font-family:"0xProto Nerd Font Propo"; */
   font-size: 16.6px; /* 基准大小 */
   opacity: 1;
 }
@@ -30,8 +23,9 @@ window#waybar {
 
 /* 鼠标悬浮信息提示 */
 tooltip {
-  background: @secondary_container;
-  border: 0.17em solid @outline; /* 3px */
+  background: @surface_container;
+  border: 0.11em solid @outline_variant; /* 2px */
+  border-radius: 0.6em;
   opacity: 1;
 }
 
@@ -40,83 +34,138 @@ tooltip label {
   font-size: 0.89em; /* 16px */
 }
 
-/* 工作区 */
-#workspaces button {
-  padding: 0px 0.56em; /* 10px */
-  background: @surface;
-  color: @secondary;
+/* —————————————————————————— 胶囊 —————————————————————————— */
+
+#pill,
+#window,
+#custom-applauncher {
+  margin: 2px 3px; /* 用 px：em 会被取整，圆点的高度要靠它算准。36px 的条里胶囊高 32px */
+  border-radius: 1em;
 }
 
-/* #workspaces label {
-    font-size: 1.22em;
-} */
-
-#workspaces button:hover {
-  background: @secondary_container;
+#pill {
+  background: alpha(@surface, 0.92);
+  padding: 0 0.45em; /* 7.5px */
 }
 
-#workspaces button.active {
-  color: @primary;
-}
-
-#custom-right_div.5 {
-  background: @surface_container_high;
-  color: @surface;
-  font-size: 1.39em; /* 25px */
-  padding: 0px;
-}
-
-/* waybar taskbar */
-.niri-taskbar,
-#taskbar {
-  background: @surface_container_high;
-  padding: 0 0 0 0.28em; /* 5px */
-}
-
-.niri-taskbar button,
-#taskbar button {
-  background: @surface_container_high;
-  color: @on_surface;
-  padding: 0 0.34em;
+/* 胶囊里的模块全部隐藏时（比如没有托盘图标），整个胶囊也不占地方 */
+#pill.empty {
+  background: transparent;
   margin: 0;
-  min-width: 1.75em;
-  box-shadow: inset 0 -0.18em transparent;
+  padding: 0;
 }
 
-.niri-taskbar button:hover,
-#taskbar button:hover {
-  background: @surface_container;
-  color: @primary;
+/* —————————————————————————— 左侧：工作区 —————————————————————————— */
+
+/* 工作区圆点（参考 GNOME 45 / Material 3 的工作区指示器）：
+   每个工作区一个实心小圆点（空的也一样），在本屏可见的那个拉长成胶囊，
+   键盘焦点所在的用主色。圆点由 CSS 画（模块文字只是零宽空格），所以字号压到 1px、
+   尺寸用 px：胶囊内高 32px，上下各留 12px，圆点 8×8px。 */
+#custom-ws,
+#custom-wso {
+  font-size: 1px;
+  min-width: 8px;
+  min-height: 8px;
+  margin: 12px 3px;
+  padding: 0;
+  border-radius: 4px;
+  background-color: @outline;
+  transition: all 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-#taskbar button.active,
-#taskbar button.visible,
-.niri-taskbar button.focused {
-  background: @surface;
-  color: @primary;
-  box-shadow: inset 0 -0.18em @primary;
+#custom-ws.active,
+#custom-wso.active {
+  min-width: 22px; /* 在自己屏幕上可见的工作区 */
+  background-color: @secondary;
+  box-shadow: none;
 }
 
-.niri-taskbar button.urgent {
-  background-color: @error_container;
-  color: @on_error_container;
-  animation-name: blink;
-  animation-duration: 0.5s;
-  animation-timing-function: steps(12);
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
+#custom-ws.focused,
+#custom-wso.focused {
+  background-color: @primary; /* 键盘焦点所在 */
 }
-@keyframes blink {
+
+#custom-ws.urgent,
+#custom-wso.urgent {
+  background-color: @error;
+  box-shadow: none;
+}
+
+/* 其他屏幕的圆点：排在本屏窗口图标后面，整体调暗、前面多留空隙；
+   焦点在那块屏幕上时，焦点那个胶囊照常全亮。 */
+#custom-wso {
+  opacity: 0.5;
+}
+
+#custom-wso.group-start {
+  margin-left: 16px;
+}
+
+#custom-wso.focused,
+box:hover > #custom-wso,
+#custom-wso:hover {
+  opacity: 1;
+}
+
+/* 悬停在别的工作区上（「待切换」）：圆点往胶囊方向伸长一半，并用主色慢慢呼吸，
+   点下去才真正切过去；移开就缩回。Waybar 把悬停状态加在圆点外层的 box 上，
+   不会传到带名字的 label，所以要写 box:hover > #custom-ws。
+   本屏已经在显示的那个（.active）和焦点所在的那个（.focused）不算「别的」。 */
+box:hover > #custom-ws:not(.active),
+#custom-ws:not(.active):hover,
+box:hover > #custom-wso:not(.focused),
+#custom-wso:not(.focused):hover {
+  min-width: 15px;
+  animation: ws-pending 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes ws-pending {
+  from {
+    background-color: alpha(@primary, 0.35);
+  }
   to {
-    background-color: @primary;
-    color: @error;
+    background-color: alpha(@primary, 0.9);
   }
 }
 
-/* 窗口名 */
+/* 当前工作区的窗口图标（custom/win#K）：不加底色和下划线，
+   非焦点窗口调暗，键盘焦点所在的窗口全亮（参考常见的 Waybar/Hyprland 任务栏）。 */
+#custom-win {
+  margin: 0 1px;
+  padding: 0 3px;
+  opacity: 0.5;
+  transition: opacity 180ms ease;
+}
+
+#custom-win.1 {
+  margin-left: 9px; /* 和圆点隔开 */
+}
+
+#custom-win label {
+  padding: 0;
+  min-width: 0;
+}
+
+/* 另一块屏幕上当前那个窗口：比其他窗口亮一点 */
+#custom-win.active {
+  opacity: 0.8;
+}
+
+#custom-win.focused,
+#custom-win:hover {
+  opacity: 1;
+}
+
+#custom-win.urgent {
+  opacity: 1;
+  border-radius: 8px;
+  background-color: alpha(@error, 0.3);
+}
+
+/* 窗口名：单独一个胶囊；聚焦的工作区没有窗口时隐身 */
 #window {
-  padding: 0px 0.56em; /* 10px */
-  background-color: @surface_container_high;
+  background: alpha(@surface, 0.92);
+  padding: 0 0.8em;
   color: @on_surface;
 }
 
@@ -125,27 +174,11 @@ tooltip label {
 }
 
 window#waybar.empty #window {
-  background-color: @surface_container_high;
+  background: transparent;
+  padding: 0;
 }
 
-#custom-right_div.6 {
-  color: @surface_container_high;
-  font-size: 1.39em; /* 25px */
-  padding: 0px;
-}
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-
-/* 中间 */
-
-#custom-left_div.3 {
-  color: @surface_container_high;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
-}
+/* —————————————————————————— 中间 —————————————————————————— */
 
 /* 图标格：所有纯图标模块共用同一字号和固定宽度，图标在格内居中，
    这样相邻图标的中心距恒定。新增纯图标模块时把选择器加到这里即可。 */
@@ -172,7 +205,6 @@ window#waybar.empty #window {
   font-size: 1.2em; /* 20px */
   min-width: 1.5em; /* 30px */
   padding: 0;
-  margin: 0;
 }
 
 /* custom 模块和 CFFI 亮度图标的文字在容器内层的 label 上，而 `*` 规则把
@@ -197,176 +229,73 @@ window#waybar.empty #window {
   min-width: 1.5em; /* 30px */
 }
 
-#custom-wfrec.recording,
-#custom-wfrec,
+/* 蓝牙/网络托盘：18px 图标 + 12px 间距，对齐其他图标的 30px 格宽 */
+#tray.netbt {
+  padding: 0 0.33em; /* 6px */
+}
+
 #bluetooth,
 #network,
 #custom-settings,
+#custom-wfrec,
 #custom-screenshot {
-  background-color: @surface_container_high;
   color: @secondary;
 }
 
-/* 录制中 */
 #custom-wfrec.recording {
   color: @error;
-}
-/* #custom-wfrec,
-#custom-screenshot{
-    color: @secondary;
-} */
-
-#custom-left_div.2 {
-  background-color: @surface_container_high;
-  color: @primary;
-  padding: 0px 0px;
-  font-size: 1.39em; /* 25px */
 }
 
 #power-profiles-daemon,
 #custom-colorpicker,
 #custom-displays,
 #custom-idle-control {
-  background-color: @primary;
-  color: @on_primary;
-}
-
-/* 菜单 */
-#custom-left_div.11 {
-  background-color: @primary;
-  color: @surface_container;
-}
-#custom-applauncher {
-  background-color: @primary;
-  color: @on_primary;
-}
-#custom-right_div.1,
-#custom-left_div.1 {
-  background-color: @surface_container;
   color: @primary;
 }
-#custom-left_div.1,
-#custom-right_div.1 {
-  padding: 0px;
-  margin: 0px;
-  font-size: 1.39em; /* 25px */
-}
-#custom-left_div.11,
-#custom-right_div.11 {
-  margin: 0px;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
-}
-#custom-right_div.11 {
-  background-color: @secondary;
-  color: @surface_container;
-}
 
-/*中间右边第二级*/
-
-#clock {
-  padding: 0px 0.45em 0em 0.45em; /* 8px */
+/* 启动器：中间唯一的实心粉色圆 */
+#custom-applauncher {
+  background: @primary;
+  color: @on_primary;
+  min-width: 1.6em;
 }
 
 #clock {
-  background-color: @secondary;
-  color: @on_secondary;
-}
-
-#custom-right_div.2 {
-  background-color: @surface_container_high;
+  padding: 0 0.3em;
   color: @secondary;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
 }
 
 #custom-cava {
-  background-color: @surface_container_high;
+  padding: 0 0.2em;
   color: @primary;
-  padding: 0px 0.35em; /* 7px */
 }
 
 #mpris {
-  background-color: @surface_container_high;
+  padding: 0 0.39em;
   color: @primary;
-  padding: 0px 0.39em 0px 0px; /* 7px 0 0 */
 }
 
-#custom-right_div.3 {
-  color: @surface_container_high;
-  padding: 0px 0.1em 0px 0px;
-  font-size: 1.39em; /* 25px */
-}
-#custom-right_div.4 {
-  /* background-color: @surface_container_high; */
-  color: @on_secondary;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
-}
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-/* —————————————————————————————————————————————————————————————————————————— */
-
-/* 右侧 */
-
-#custom-left_div.7 {
-  /* background-color: @surface_container_high; */
-  color: @surface_bright;
-  font-size: 1.39em; /* 25px */
-  padding: 0px;
-}
+/* —————————————————————————— 右侧 —————————————————————————— */
 
 #custom-updates {
-  border-radius: 0px;
-  padding: 0px 0.17em 0px 0.39em; /* 3px 7px */
-  background-color: @surface_bright;
+  padding: 0 0.17em 0 0.2em;
   color: @secondary;
 }
 
 #tray {
-  padding: 0px 0.39em 0px 0.39em; /* 7px */
+  padding: 0 0.2em 0 0.3em;
   font-size: 1.11em; /* 20px */
-  background-color: @surface_bright;
 }
 
-/* 中间的蓝牙/网络托盘：和右侧录屏、截图同一色带；18px 图标 + 12px 间距
-   + 两侧 6px 内边距，正好对齐其他图标的 30px 格宽。 */
-#tray.netbt {
-  padding: 0 0.33em; /* 6px */
-  background-color: @surface_container_high;
-}
-
-#custom-left_div.4 {
-  background-color: @secondary_container;
-  color: @surface_container_high;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
-}
-
-#custom-left_div.9 {
-  background-color: @surface_bright;
-  color: @secondary_container;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
+#tray > .needs-attention {
+  background: alpha(@error, 0.25);
+  border-radius: 0.4em;
 }
 
 #cpu,
 #memory {
-  background-color: @secondary_container;
-  color: @on_secondary_container;
-  padding: 0px 0.45em;
-}
-
-/* 亮度 */
-#custom-ddcutil-day,
-#custom-ddcutil-night,
-#custom-ddcutil-sleep,
-#backlight,
-#custom-separator.1 {
-  background-color: @surface_container_high;
-  color: @primary;
+  padding: 0 0.3em;
+  color: @on_surface;
 }
 
 /* 亮度 / 音量 / 麦克风：「图标 百分比」，写法与 cpu / memory 一致。
@@ -377,33 +306,56 @@ window#waybar.empty #window {
 #pulseaudio {
   font-family: "Symbols Nerd Font", "Maple Mono NF", "Noto Sans", sans-serif;
 }
+
 #custom-ddcutil-day,
 #backlight.stat,
 #pulseaudio {
   font-size: 1em;
   min-width: 0;
-  padding: 0px 0.45em;
+  padding: 0 0.3em;
   margin: 0;
 }
-/* 静音时整项变暗；muted 类描述的是扬声器，所以要排除麦克风实例。 */
-#pulseaudio.muted:not(.microphone),
-#pulseaudio.microphone.source-muted {
-  color: @outline;
+
+#cffi-brightness {
+  padding: 0;
+}
+
+#custom-ddcutil-day,
+#custom-ddcutil-night,
+#custom-ddcutil-sleep,
+#backlight,
+#custom-separator.1,
+#pulseaudio,
+#pulseaudio-slider {
+  color: @primary;
 }
 
 #custom-separator.1 {
   padding: 0;
 }
 
-#backlight-slider {
-  background-color: @surface_container_high;
-  padding: 0px 0.28em; /* 5px */
-  margin: 0px;
+/* 静音时整项变暗；muted 类描述的是扬声器，所以要排除麦克风实例。 */
+#pulseaudio.muted:not(.microphone),
+#pulseaudio.microphone.source-muted {
+  color: @outline;
 }
 
-#backlight-slider slider {
-  min-height: 0px;
-  min-width: 0px;
+#privacy {
+  padding: 0 0.39em; /* 7px */
+  color: @error;
+}
+
+/* 抽屉里的滑块：槽比胶囊亮一档，填充用主色 */
+#backlight-slider,
+#pulseaudio-slider {
+  padding: 0 0.28em; /* 5px */
+  margin: 0;
+}
+
+#backlight-slider slider,
+#pulseaudio-slider slider {
+  min-height: 0;
+  min-width: 0;
   opacity: 0;
   background-image: none;
   border: none;
@@ -411,127 +363,69 @@ window#waybar.empty #window {
   background: none;
 }
 
-#backlight-slider trough {
-  min-height: 0.56em; /* 10px */
-  min-width: 4.44em; /* 80px */
-  border-radius: 0.28em; /* 5px */
-  background-color: @surface;
-}
-
-#backlight-slider highlight {
-  min-width: 0px;
-  border-radius: 0.28em; /* 5px */
-  background-color: @primary;
-}
-
-/* 音视频 */
-#privacy {
-  padding: 0px 0.39em; /* 7px */
-}
-
-#privacy {
-  background-color: @surface_container_high;
-  color: @error;
-}
-
-#pulseaudio-slider {
-  padding: 0px 0.28em; /* 5px */
-  margin: 0px;
-}
-
-#pulseaudio-slider,
-#pulseaudio {
-  background-color: @surface_container_high;
-  color: @primary;
-}
-
-#pulseaudio-slider slider {
-  min-height: 0px;
-  min-width: 0px;
-  opacity: 0;
-  background-image: none;
-  box-shadow: none;
-  background: none;
-}
-
+#backlight-slider trough,
 #pulseaudio-slider trough {
   min-height: 0.56em; /* 10px */
   min-width: 4.44em; /* 80px */
   border-radius: 0.28em; /* 5px */
-  background-color: @surface;
+  background-color: @surface_container_highest;
 }
 
+#backlight-slider highlight,
 #pulseaudio-slider highlight {
-  min-width: 0px;
+  min-width: 0;
   border-radius: 0.28em; /* 5px */
   background-color: @primary;
 }
 
-#custom-left_div.8 {
-  background-color: @surface_container_high;
-  color: @surface_container;
-  font-size: 1.39em; /* 25px */
-  padding: 0px;
-}
-
 /* 电池 */
-
 #battery {
-  background-color: @surface_container;
+  padding: 0 0.3em;
   color: @secondary;
-  padding: 0px 0.39em; /* 7px */
 }
 
 #battery.critical:not(.charging) {
-  background-color: @surface_container;
   color: @error;
   animation-name: blink;
   animation-duration: 0.5s;
   animation-timing-function: steps(12);
   animation-iteration-count: infinite;
   animation-direction: alternate;
-  padding: 0px 0.39em; /* 7px */
 }
 
-/* powermenu电源菜单 */
-#custom-left_div.5 {
-  background-color: @surface_container;
-  color: @surface;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
+@keyframes blink {
+  to {
+    color: @primary;
+  }
 }
+
+/* 电源菜单 */
 #custom-wlogout,
 #custom-reboot,
 #custom-lockscreen,
 #custom-logout {
-  background-color: @surface;
   color: @error;
 }
 
-#clock.date {
-  padding: 0px 0.39em; /* 7px */
+/* 重启 / 退出登录 / 锁屏要连点两次：第一次点后按钮变成红底，表示「再点一次就执行」 */
+#custom-reboot.armed,
+#custom-lockscreen.armed,
+#custom-logout.armed {
+  margin: 3px 0;
+  border-radius: 13px;
+  background-color: @error;
+  color: @on_error;
 }
-#custom-datelogo,
-#clock.date {
-  background-color: @secondary_container;
+
+/* 目前不在布局里的模块，加回去时沿用胶囊配色 */
+#clock.date,
+#custom-datelogo {
+  padding: 0 0.39em;
   color: @on_secondary_container;
 }
 
-#custom-swaync {
-  background-color: @surface_container_high;
-  color: @on_surface;
-  padding: 0px 0.83em; /* 15px */
-}
-
+#custom-swaync,
 #custom-mako {
-  background-color: @surface_container_high;
+  padding: 0 0.83em;
   color: @on_surface;
-  padding: 0px 0.83em; /* 15px */
-}
-
-#custom-left_div.6 {
-  background-color: @surface;
-  color: @surface_container_high;
-  padding: 0px;
-  font-size: 1.39em; /* 25px */
 }

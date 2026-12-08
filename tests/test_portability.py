@@ -97,6 +97,24 @@ class PortabilityTest(unittest.TestCase):
         host = self.root / 'configs/hosts/test-host/config/waybar'
         self.assertEqual([p.name for p in host.iterdir()], ['brightness-edp.jsonc'])
 
+    def test_per_connector_brightness_fragments_are_host_files(self):
+        # Any brightness-<connector>.jsonc a host adds is hardware; the
+        # automatic fragment new hosts use stays shared.
+        self.assertTrue(portable.is_machine_file('config/waybar/brightness-hdmi.jsonc'))
+        self.assertTrue(portable.is_machine_file(Path('config/waybar/brightness-dp.jsonc')))
+        self.assertFalse(portable.is_machine_file('config/waybar/brightness-auto.jsonc'))
+        self.assertFalse(portable.is_machine_file('config/waybar/brightness/x.jsonc'))
+        self.assertFalse(portable.is_machine_file('config/niri/brightness-hdmi.jsonc'))
+        staged = self.root / 'staged'
+        staged.mkdir()
+        (staged / 'brightness-hdmi.jsonc').write_text('{"output":"HDMI-A-2"}\n')
+        (staged / 'brightness-auto.jsonc').write_text('{"auto":true}\n')
+        portable.capture(self.root, Path('config/waybar'), staged, 'test-host')
+        host = self.root / 'configs/hosts/test-host/config/waybar'
+        self.assertEqual([p.name for p in host.iterdir()], ['brightness-hdmi.jsonc'])
+        self.assertFalse((staged / 'brightness-hdmi.jsonc').exists())
+        self.assertEqual((staged / 'brightness-auto.jsonc').read_text(), '{"auto":true}\n')
+
     def test_external_brightness_is_hidden_without_a_readable_monitor(self):
         helper = Path(os.environ['XDG_CONFIG_HOME']) / 'niri/scripts/brightness.sh'
         helper.parent.mkdir(parents=True)

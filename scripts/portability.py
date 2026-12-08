@@ -19,6 +19,17 @@ MACHINE_FILES = {
     'config/waybar/brightness-edp.jsonc',
     'config/waybar/brightness-dp.jsonc',
 }
+# A host may add one brightness fragment per connector (brightness-hdmi.jsonc,
+# ...). brightness-auto.jsonc is the shared default for new hosts.
+MACHINE_PATTERN = re.compile(r'config/waybar/brightness-[A-Za-z0-9_-]+\.jsonc')
+SHARED_FILES = {'config/waybar/brightness-auto.jsonc'}
+
+
+def is_machine_file(name):
+    name = str(name)
+    if name in MACHINE_FILES:
+        return True
+    return name not in SHARED_FILES and MACHINE_PATTERN.fullmatch(name) is not None
 
 
 def host_name(value):
@@ -95,7 +106,7 @@ def check_fragments(overlay, relative):
     reject_links(overlay)
     for path in files(overlay):
         name = relative / path.relative_to(overlay) if overlay.is_dir() else relative
-        if str(name) not in MACHINE_FILES:
+        if not is_machine_file(name):
             raise ValueError('host overlay file is not a machine fragment: ' + str(name))
 
 
@@ -214,7 +225,7 @@ def capture(repo, relative, staged, hostname):
     paths.update(relative / p.relative_to(host_scope) if host_scope.is_dir() else relative
                  for p in files(host_scope))
     for name in sorted(paths):
-        if str(name) not in MACHINE_FILES:
+        if not is_machine_file(name):
             continue
         incoming = staged / name.relative_to(relative) if staged.is_dir() else staged
         target = host / name

@@ -75,7 +75,8 @@ root = Path(sys.argv[1])
 fixture = root / 'tests/fixtures/portability'
 owner = (fixture / 'owner-home').read_text().strip().encode()
 for name in ('niri/outputs.kdl', 'waybar/config.jsonc',
-             'waybar/brightness-edp.jsonc', 'waybar/brightness-dp.jsonc'):
+             'waybar/brightness-edp.jsonc', 'waybar/brightness-dp.jsonc',
+             'waybar/brightness-hdmi.jsonc'):
     expected = (fixture / name).read_bytes().replace(owner, os.environ['HOME'].encode())
     assert (Path(os.environ['XDG_CONFIG_HOME']) / name).read_bytes() == expected, name
 config = Path(os.environ['XDG_CONFIG_HOME'])
