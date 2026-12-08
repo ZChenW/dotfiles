@@ -42,5 +42,6 @@
   "explorer.confirmDelete": false,
   "r.rterm.linux": "R",
   "terminal.integrated.inheritEnv": false,
-  "git.autofetch": true
+  "git.autofetch": true,
+  "claudeCode.preferredLocation": "panel"
 }

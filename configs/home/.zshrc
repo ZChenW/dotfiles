@@ -203,7 +203,18 @@ alias zshrc='nvim ~/.zshrc'
 if [[ "$OSTYPE" == linux* ]]; then
   alias down='sudo pacman -S'
   alias open="xdg-open"
-  alias upd='sudo pacman -Syu'
+  # Full system update (repo + AUR) under ONE snapper pre/post pair.
+  # snap-pac's per-transaction snapshots are skipped via SNAP_PAC_SKIP,
+  # which sudo is told to pass through to pacman's hooks.
+  unalias upd 2>/dev/null
+  upd() {
+    local pre rc
+    pre=$(snapper -c root create -t pre -p -c number -d "upd: paru -Syu $*") || return
+    SNAP_PAC_SKIP=y paru -Syu --sudoflags=--preserve-env=SNAP_PAC_SKIP "$@"
+    rc=$?
+    snapper -c root create -t post --pre-number "$pre" -c number -d "upd: paru -Syu $*"
+    return $rc
+  }
 else
   # macOS has its own `open`.
   alias down='brew install'
@@ -213,8 +224,7 @@ fi
 ### Coding Agent (account switchers set up on the Linux machine)
 if [[ "$OSTYPE" == linux* ]]; then
   alias codex-launch="codex-switch launch"
-  alias cswap-run-1='cswap run 1 --share-history'
-  alias cswap-run-2='cswap run 2 --share-history'
+  alias clauth-start="clauth start"
 fi
 
 # Directory navigation
@@ -539,4 +549,7 @@ autoload -Uz compinit && compinit -C
 
 # Added by Antigravity CLI installer
 export PATH="$HOME/.local/bin:$PATH"
+
+# clauth completions, when clauth is installed
+[[ -r "$HOME/.clauth/completions/clauth.zsh" ]] && source "$HOME/.clauth/completions/clauth.zsh"
 fi
