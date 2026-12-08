@@ -389,6 +389,25 @@ def running(name):
             continue
 
 
+def restart_fcitx5():
+    """Starts fcitx5 again so it shows the new Matugen theme.
+
+    `fcitx5-remote -r` reloads the config but not a theme directory that
+    appeared after fcitx5 started, and at login fcitx5 may not answer yet.
+    `fcitx5 -rd` replaces the running instance. It runs in its own scope, so
+    stopping this service cannot take the input method down, and it is not
+    waited for, so the other programs still reload at once.
+    """
+    command = ['fcitx5', '-rd']
+    if shutil.which('systemd-run'):
+        command = ['systemd-run', '--user', '--scope', '--quiet', '--collect', *command]
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError:
+        pass
+
+
 def reload_consumers(changed):
     paths = '\n'.join(str(path) for path in changed)
     # Only signal a process that installed a handler: the default action would kill it.
@@ -401,9 +420,9 @@ def reload_consumers(changed):
                         os.kill(pid, number)
                     except OSError:
                         pass
-    commands = []
     if '/fcitx5/' in paths and any(running('fcitx5')):
-        commands.append(['fcitx5-remote', '-r'])
+        restart_fcitx5()
+    commands = []
     if '/yazi/' in paths and any(running('yazi')):
         commands.append(['ya', 'emit-to', '0', 'app:theme'])
     for command in commands:
