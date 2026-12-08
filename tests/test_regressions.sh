@@ -233,4 +233,18 @@ if ! grep -Fxq niri "$REPO_ROOT/packages/arch-essential.txt"; then
     exit 1
 fi
 
+echo "==> test 7: fastfetch uses no icons that Nerd Fonts 3 dropped"
+# Nerd Fonts 3 removed the old Material Design block U+F500-U+FD46 (it moved
+# to U+F0001 and up), so those codepoints draw as empty boxes.
+if ! python3 - "$REPO_ROOT/configs/config/fastfetch/config.jsonc" <<'PY'
+import sys
+text = open(sys.argv[1], encoding='utf-8').read()
+retired = sorted({f'U+{ord(c):04X}' for c in text if 0xF500 <= ord(c) <= 0xFD46})
+if retired:
+    sys.exit('retired Nerd Font icons: ' + ', '.join(retired))
+PY
+then
+    exit 1
+fi
+
 echo "All integration regression tests passed."
