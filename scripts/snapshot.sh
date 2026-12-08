@@ -30,6 +30,7 @@ build_snapshot_mappings() {
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/qt6ct|configs/config/qt6ct|required"
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/cava|configs/config/cava|required"
     "file|$HOME/.zshrc|configs/home/.zshrc|required"
+    "file|$HOME/.zprofile|configs/home/.zprofile|optional"
     "file|${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore|configs/config/git/ignore|required"
     "file|${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list|configs/config/mimeapps.list|required"
     "file|${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs|configs/config/user-dirs.dirs|required"

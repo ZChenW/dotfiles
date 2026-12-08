@@ -74,6 +74,19 @@ verify_installation() {
         else
             ui_warn "zsh syntax" "zsh not installed"
         fi
+        # niri-session imports the login-shell environment; without
+        # ~/.local/bin on it, niri and Waybar cannot start kitty-mode,
+        # idlectl, waywallen and the other user tools.
+        if command -v zsh >/dev/null 2>&1 &&
+            [[ -f "$HOME/.zprofile" && -x "$HOME/.local/bin/kitty-mode" ]]; then
+            verify_detail "login" "zsh -lc 'command -v kitty-mode'"
+            debug_log "verify: zsh -lc 'command -v kitty-mode'"
+            if zsh -lc 'command -v kitty-mode' </dev/null >/dev/null 2>&1; then
+                ui_ok "login PATH"
+            else
+                ui_warn "login PATH" "the login shell niri-session imports lacks ~/.local/bin"
+            fi
+        fi
     fi
 
     if group_selected desktop "${selected_groups[@]}"; then
@@ -132,7 +145,7 @@ verify_installation() {
 
     local -a paths=()
     if group_selected shell "${selected_groups[@]}"; then
-        paths+=("$HOME/.zshrc")
+        paths+=("$HOME/.zshrc" "$HOME/.zprofile")
     fi
     if group_selected desktop "${selected_groups[@]}"; then
         paths+=(

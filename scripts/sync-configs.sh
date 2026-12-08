@@ -304,6 +304,7 @@ build_sync_mappings() {
     local config_root="$repo_root/configs/config"
     SYNC_MAPPINGS=(
         "shell|$repo_root/configs/home/.zshrc|$HOME/.zshrc|644|required"
+        "shell|$repo_root/configs/home/.zprofile|$HOME/.zprofile|644|required"
         "desktop|$config_root/niri|${XDG_CONFIG_HOME:-$HOME/.config}/niri|dir|required"
         "desktop|$config_root/waybar|${XDG_CONFIG_HOME:-$HOME/.config}/waybar|dir|required"
         "desktop|$config_root/wlogout|${XDG_CONFIG_HOME:-$HOME/.config}/wlogout|dir|required"

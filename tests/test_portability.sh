@@ -58,6 +58,20 @@ qt = (home / '.config/qt5ct/qt5ct.conf').read_text()
 assert str(home) + '/.local/share/color-schemes' in qt
 PY
 
+echo '==> the login shell (what niri-session imports) finds ~/.local/bin tools'
+cmp "$HOME/.zprofile" "$REPO_ROOT/configs/home/.zprofile"
+found="$(env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL=/bin/zsh zsh -lc 'command -v kitty-mode')"
+[[ "$found" == "$HOME/.local/bin/kitty-mode" ]] || { echo "login PATH misses ~/.local/bin: $found" >&2; exit 1; }
+# A non-interactive login shell must never start the first-boot installer.
+printf '#!/bin/sh\ntouch "$HOME/first-boot-ran"\n' >"$HOME/.dotfiles-first-boot"
+chmod +x "$HOME/.dotfiles-first-boot"
+env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lc true
+[[ ! -e "$HOME/first-boot-ran" ]] || { echo "zsh -lc ran the first-boot hook" >&2; exit 1; }
+rm -f "$HOME/.dotfiles-first-boot"
+printf 'export DOTFILES_LOCAL_MARK=1\n' >"$HOME/.zprofile.local"
+[[ "$(env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lc 'echo $DOTFILES_LOCAL_MARK')" == 1 ]]
+rm -f "$HOME/.zprofile.local"
+
 # shellcheck source=scripts/sync-configs.sh
 source "$REPO_ROOT/scripts/sync-configs.sh"
 # shellcheck source=scripts/snapshot.sh
