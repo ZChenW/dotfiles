@@ -194,4 +194,48 @@ if [[ -z "$archive" ]]; then
     exit 1
 fi
 
+echo "==> desktop appearance is set through gsettings, with a private bus on tty1"
+gs_bin="$tmp_dir/gsbin"
+gs_log="$tmp_dir/gsettings.log"
+mkdir -p "$gs_bin"
+cat >"$gs_bin/gsettings" <<EOF
+#!/usr/bin/env bash
+printf '%s|%s\n' "\${DBUS_SESSION_BUS_ADDRESS:-none}" "\$*" >>"$gs_log"
+EOF
+cat >"$gs_bin/dbus-run-session" <<'EOF'
+#!/usr/bin/env bash
+[[ $1 == -- ]] && shift
+DBUS_SESSION_BUS_ADDRESS=private exec "$@"
+EOF
+chmod +x "$gs_bin/gsettings" "$gs_bin/dbus-run-session"
+(
+    # shellcheck source=scripts/sync-configs.sh
+    source "$REPO_ROOT/scripts/sync-configs.sh"
+    ui_init
+    PATH="$gs_bin:$PATH"
+    unset DBUS_SESSION_BUS_ADDRESS
+    apply_desktop_settings true >/dev/null
+    [[ ! -e "$gs_log" ]] || { echo "dry run must not call gsettings" >&2; exit 1; }
+    apply_desktop_settings false >/dev/null
+)
+expected="private|set org.gnome.desktop.interface color-scheme 'prefer-dark'
+private|set org.gnome.desktop.interface gtk-theme 'adw-gtk3'
+private|set org.gnome.desktop.interface icon-theme 'WhiteSur-dark'
+private|set org.gnome.desktop.interface cursor-theme 'Adwaita'
+private|set org.gnome.desktop.interface cursor-size 27
+private|set org.gnome.desktop.interface font-name 'Roboto Flex 12'"
+if [[ "$(cat "$gs_log")" != "$expected" ]]; then
+    echo "unexpected gsettings calls:" >&2
+    cat "$gs_log" >&2
+    exit 1
+fi
+# Without gsettings the step warns and carries on.
+gs_out="$(
+    # shellcheck source=scripts/sync-configs.sh
+    source "$REPO_ROOT/scripts/sync-configs.sh"
+    ui_init
+    PATH="$tmp_dir/empty-path" apply_desktop_settings false 2>&1 && echo returned-ok
+)"
+assert_contains "$gs_out" "returned-ok"
+
 echo "preflight/doctor/uninstall tests passed"

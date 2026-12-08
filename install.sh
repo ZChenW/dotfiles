@@ -1103,6 +1103,7 @@ run_install_workflow() {
         verbose_log "restore-only mode: skipping optional service actions"
     elif group_selected desktop "${SELECTED_GROUPS[@]}"; then
         enable_desktop_services "$DRY_RUN"
+        apply_desktop_settings "$DRY_RUN"
     fi
 
     ui_stage 3 3 "Verification"

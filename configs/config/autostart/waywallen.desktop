@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Waywallen (background)
+Comment=Start the Waywallen wallpaper daemon at login and restore the last wallpaper
+Exec="@HOME@/.local/bin/waywallen" --no-ui
+Icon=org.waywallen.waywallen
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

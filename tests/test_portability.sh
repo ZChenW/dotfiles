@@ -72,6 +72,22 @@ printf 'export DOTFILES_LOCAL_MARK=1\n' >"$HOME/.zprofile.local"
 [[ "$(env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lc 'echo $DOTFILES_LOCAL_MARK')" == 1 ]]
 rm -f "$HOME/.zprofile.local"
 
+echo '==> desktop pieces outside niri/Waybar are restored and rendered'
+grep -Fxq -- '--password-store=gnome-libsecret' "$XDG_CONFIG_HOME/chromium-flags.conf"
+grep -Fxq 'kitty.desktop' "$XDG_CONFIG_HOME/xdg-terminals.list"
+grep -Fq '<family>Noto Sans CJK SC</family>' "$XDG_CONFIG_HOME/fontconfig/conf.d/50-cjk-sc.conf"
+for gtk in gtk-3.0 gtk-4.0; do
+    grep -Fxq '@import "waywallen-colors.css";' "$XDG_CONFIG_HOME/$gtk/gtk.css"
+    # Only the import: hard-coded colours would override the wallpaper's.
+    if grep -Eq '#[0-9a-fA-F]{6}' "$XDG_CONFIG_HOME/$gtk/gtk.css"; then
+        echo "$gtk/gtk.css must not hard-code colours" >&2; exit 1
+    fi
+done
+grep -Fxq "Exec=\"$HOME/.local/bin/waywallen\" --no-ui" "$XDG_CONFIG_HOME/autostart/waywallen.desktop"
+for dir in Desktop Documents Downloads Music Pictures Videos Projects; do
+    [[ -d "$HOME/$dir" ]] || { echo "user dir $dir was not created" >&2; exit 1; }
+done
+
 # shellcheck source=scripts/sync-configs.sh
 source "$REPO_ROOT/scripts/sync-configs.sh"
 # shellcheck source=scripts/snapshot.sh

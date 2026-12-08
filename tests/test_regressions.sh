@@ -134,7 +134,7 @@ printf 'config\n' >"$seed_repo/configs/config/niri/config.kdl"
         "desktop|$seed_repo/configs/config/wlogout|$seed_home/.config/wlogout|dir|required"
     sync_mapping_entry "$seed_backup" false "$seed_backup/.restore-manifest" \
         "desktop|$seed_repo/configs/config/niri|$seed_home/.config/niri|dir|required"
-    sync_waybar_seed_if_missing "$seed_repo" false "$seed_backup/.restore-manifest"
+    sync_generated_seeds_if_missing "$seed_repo" false "$seed_backup/.restore-manifest" desktop
 ) >/dev/null
 if [[ "$(cat "$seed_home/.config/wlogout/colors.css")" != generated \
     || "$(cat "$seed_home/.config/niri/theme-colors.kdl")" != "generated ring" ]]; then

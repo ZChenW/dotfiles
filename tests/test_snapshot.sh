@@ -174,6 +174,48 @@ if [[ "$(cat "$fake_repo/configs/config/wlogout/colors.css")" != stable-seed ]];
     exit 1
 fi
 
+echo "==> test 2d: other theme-sync outputs and fcitx5's cache stay seeds"
+for item in kitty/matugen.conf cava/config fcitx5/conf/cached_layouts; do
+    mkdir -p "$(dirname "$fake_home/.config/$item")" "$(dirname "$fake_repo/configs/config/$item")"
+    printf 'live-generated\n' >"$fake_home/.config/$item"
+    printf 'stable-seed\n' >"$fake_repo/configs/config/$item"
+done
+printf 'kitty\n' >"$fake_home/.config/kitty/kitty.conf"
+printf 'rime\n' >"$fake_home/.config/fcitx5/profile"
+SNAPSHOT_MAPPINGS=(
+    "dir|$HOME/.config/kitty|configs/config/kitty|required"
+    "dir|$HOME/.config/cava|configs/config/cava|required"
+    "dir|$HOME/.config/fcitx5|configs/config/fcitx5|required"
+)
+snapshot_capture_configs "$fake_repo" false >/dev/null
+for item in kitty/matugen.conf cava/config fcitx5/conf/cached_layouts; do
+    if [[ "$(cat "$fake_repo/configs/config/$item")" != stable-seed ]]; then
+        echo "Snapshot captured generated $item" >&2
+        exit 1
+    fi
+done
+[[ -f "$fake_repo/configs/config/kitty/kitty.conf" ]] || { echo "kitty.conf not captured" >&2; exit 1; }
+# shellcheck source=scripts/sync-configs.sh
+source "$REPO_ROOT/scripts/sync-configs.sh"
+for dir in kitty cava fcitx5; do
+    excludes="$(sync_runtime_excludes "$HOME/.config/$dir")"
+    case $dir in
+        kitty) [[ "$excludes" == */matugen.conf* ]] ;;
+        cava) [[ "$excludes" == */config* ]] ;;
+        fcitx5) [[ "$excludes" == */conf/cached_layouts* ]] ;;
+    esac || { echo "Update would overwrite the generated file in $dir" >&2; exit 1; }
+done
+# fcitx5 rewrites its files with a trailing blank line; keep it, or every
+# Update sees a difference and recopies the directory.
+printf 'rime\n\n' >"$fake_home/.config/fcitx5/profile"
+snapshot_normalize_captured_files "$fake_repo"
+snapshot_capture_configs "$fake_repo" false >/dev/null
+snapshot_normalize_captured_files "$fake_repo"
+if ! cmp -s "$fake_home/.config/fcitx5/profile" "$fake_repo/configs/config/fcitx5/profile"; then
+    echo "Snapshot normalized fcitx5's own file format" >&2
+    exit 1
+fi
+
 echo "==> test 3: optional missing source is skipped"
 SNAPSHOT_MAPPINGS=(
     "file|$HOME/.config/missing-optional.json|configs/config/missing-optional.json|optional"

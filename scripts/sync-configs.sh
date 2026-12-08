@@ -146,16 +146,17 @@ sync_mapping_apply() {
     fi
 }
 
-# Files the running desktop regenerates from the wallpaper (waywallen-theme-sync).
-# A restore never overwrites or deletes them; a snapshot never captures them.
+# Generated files (DOTFILES_GENERATED_FILES) inside a restored directory:
+# a restore never overwrites or deletes them; a snapshot never captures them.
 sync_runtime_excludes() {
     local dest="$1"
     local config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    case "$dest" in
-        "$config_home/waybar") printf '%s\n' /colors.css /brightness-module.json /scripts/longshot-sh/venv/ ;;
-        "$config_home/wlogout") printf '%s\n' /colors.css ;;
-        "$config_home/niri") printf '%s\n' /theme-colors.kdl ;;
-    esac
+    local entry _group dir file _seed
+    for entry in "${DOTFILES_GENERATED_FILES[@]}"; do
+        IFS='|' read -r _group dir file _seed <<<"$entry"
+        [[ "$dest" == "$config_home/$dir" ]] && printf '/%s\n' "$file"
+    done
+    return 0
 }
 
 sync_mapping_is_current() {
@@ -181,17 +182,22 @@ sync_mapping_is_current() {
     [[ "$(stat -c '%a' "$dest")" == "$mode" ]]
 }
 
-# Generated colour files need an initial copy so the bar and the power menu
-# have colours before the first wallpaper change.
-sync_waybar_seed_if_missing() {
+# Generated files need an initial copy so the bar, power menu, terminal and
+# input method have colours before the first wallpaper change.
+sync_generated_seeds_if_missing() {
     local repo_root="$1"
     local dry_run="$2"
     local manifest="$3"
-    local name src dest
+    shift 3
+    local -a selected_groups=("$@")
+    local entry group dir file seed src dest
 
-    for name in waybar wlogout; do
-        src="$repo_root/configs/config/$name/colors.css"
-        dest="${XDG_CONFIG_HOME:-$HOME/.config}/$name/colors.css"
+    for entry in "${DOTFILES_GENERATED_FILES[@]}"; do
+        IFS='|' read -r group dir file seed <<<"$entry"
+        [[ "$seed" == seed ]] || continue
+        group_selected "$group" "${selected_groups[@]}" || continue
+        src="$repo_root/configs/config/$dir/$file"
+        dest="${XDG_CONFIG_HOME:-$HOME/.config}/$dir/$file"
 
         [[ -e "$dest" ]] && continue
         [[ -f "$src" ]] || continue
@@ -207,6 +213,32 @@ sync_waybar_seed_if_missing() {
         record_manifest_entry "$manifest" "$dest" false
         verbose_log "seed     $(sync_display_path "$dest")"
     done
+}
+
+# xdg-user-dirs-update runs at every login and resets an entry to $HOME when
+# its directory is missing, so create each directory user-dirs.dirs names.
+sync_create_user_dirs() {
+    local repo_root="$1"
+    local dry_run="$2"
+    local file="$repo_root/configs/config/user-dirs.dirs"
+    local line value dir
+
+    [[ -f "$file" ]] || return 0
+    while IFS= read -r line; do
+        [[ "$line" =~ ^XDG_[A-Z]+_DIR=\"(.*)\"$ ]] || continue
+        value="${BASH_REMATCH[1]}"
+        # shellcheck disable=SC2016 # matching the literal text $HOME/
+        [[ "$value" == '$HOME/'?* ]] || continue
+        dir="$HOME/${value#'$HOME/'}"
+        dir="${dir%/}"
+        [[ -d "$dir" ]] && continue
+        if [[ "$dry_run" == true ]]; then
+            debug_log "[dry-run] mkdir -p $dir"
+        else
+            mkdir -p -- "$dir"
+            verbose_log "mkdir    $(sync_display_path "$dir")"
+        fi
+    done <"$file"
 }
 
 group_selected() {
@@ -316,12 +348,18 @@ build_sync_mappings() {
         "desktop|$config_root/environment.d|${XDG_CONFIG_HOME:-$HOME/.config}/environment.d|dir|required"
         "desktop|$config_root/qt5ct|${XDG_CONFIG_HOME:-$HOME/.config}/qt5ct|dir|required"
         "desktop|$config_root/qt6ct|${XDG_CONFIG_HOME:-$HOME/.config}/qt6ct|dir|required"
+        "desktop|$config_root/autostart/waywallen.desktop|${XDG_CONFIG_HOME:-$HOME/.config}/autostart/waywallen.desktop|644|required"
+        "desktop|$config_root/gtk-3.0/gtk.css|${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/gtk.css|644|required"
+        "desktop|$config_root/gtk-4.0/gtk.css|${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/gtk.css|644|required"
+        "desktop|$config_root/fontconfig/conf.d/50-cjk-sc.conf|${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/50-cjk-sc.conf|644|required"
         "terminal|$config_root/kitty|${XDG_CONFIG_HOME:-$HOME/.config}/kitty|dir|required"
         "terminal|$config_root/fastfetch|${XDG_CONFIG_HOME:-$HOME/.config}/fastfetch|dir|required"
         "terminal|$config_root/cava|${XDG_CONFIG_HOME:-$HOME/.config}/cava|dir|required"
         "apps|$config_root/mimeapps.list|${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list|644|required"
         "apps|$config_root/user-dirs.dirs|${XDG_CONFIG_HOME:-$HOME/.config}/user-dirs.dirs|644|required"
         "apps|$config_root/git/ignore|${XDG_CONFIG_HOME:-$HOME/.config}/git/ignore|644|required"
+        "apps|$config_root/chromium-flags.conf|${XDG_CONFIG_HOME:-$HOME/.config}/chromium-flags.conf|644|required"
+        "apps|$config_root/xdg-terminals.list|${XDG_CONFIG_HOME:-$HOME/.config}/xdg-terminals.list|644|required"
         "editors|$config_root/Code/User/settings.json|${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/settings.json|644|required"
         "editors|$config_root/Code/User/keybindings.json|${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/keybindings.json|644|required"
         "editors|$config_root/Code/User/snippets|${XDG_CONFIG_HOME:-$HOME/.config}/Code/User/snippets|dir|optional"
@@ -393,12 +431,14 @@ sync_configs() {
         fi
     done
 
-    if group_selected desktop "${selected_groups[@]}"; then
-        sync_waybar_seed_if_missing "$repo_root" "$dry_run" "$manifest"
-    fi
+    sync_generated_seeds_if_missing "$repo_root" "$dry_run" "$manifest" "${selected_groups[@]}"
 
     if group_selected shell "${selected_groups[@]}"; then
         sync_zshrc_local "$repo_root" "$backup_root" "$dry_run" "$manifest"
+    fi
+
+    if group_selected apps "${selected_groups[@]}"; then
+        sync_create_user_dirs "$repo_root" "$dry_run"
     fi
 
     if group_selected local-bin "${selected_groups[@]}"; then
@@ -426,6 +466,60 @@ sync_configs() {
     ui_ok "Templates to create" "$(sync_count_label "$SYNC_TEMPLATE_COUNT" file files)"
     ui_ok "Unchanged paths skipped" "$(sync_count_label "$SYNC_SKIPPED_COUNT" path paths)"
     ui_ok "Rollback script planned"
+}
+
+# GTK/libadwaita appearance the desktop is designed for. Values are GVariant
+# text (strings quoted). The portal reads color-scheme, so browsers and
+# Electron apps follow it too.
+DESKTOP_GSETTINGS=(
+    "color-scheme|'prefer-dark'"
+    "gtk-theme|'adw-gtk3'"
+    "icon-theme|'WhiteSur-dark'"
+    "cursor-theme|'Adwaita'"
+    "cursor-size|27"
+    "font-name|'Roboto Flex 12'"
+)
+
+# gsettings needs a session bus. The first-boot install runs on tty1 without
+# one, so start a private bus there; dconf writes the same user database.
+apply_desktop_settings() {
+    local dry_run="${1:-false}"
+    local entry
+    local -a pairs=() runner=()
+
+    for entry in "${DESKTOP_GSETTINGS[@]}"; do
+        pairs+=("${entry%%|*}" "${entry#*|}")
+    done
+    if ! command -v gsettings >/dev/null 2>&1; then
+        ui_warn "Desktop appearance" "gsettings not installed; skipped"
+        return 0
+    fi
+    if [[ "$dry_run" == true ]]; then
+        for entry in "${DESKTOP_GSETTINGS[@]}"; do
+            debug_log "[dry-run] gsettings set org.gnome.desktop.interface ${entry%%|*} ${entry#*|}"
+        done
+        ui_ok "Desktop appearance" "would be set (dark, adw-gtk3, WhiteSur-dark)"
+        return 0
+    fi
+    if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+        if ! command -v dbus-run-session >/dev/null 2>&1; then
+            ui_warn "Desktop appearance" "no session bus; log in and run ./install.sh --update"
+            return 0
+        fi
+        runner=(dbus-run-session --)
+    fi
+    # shellcheck disable=SC2016 # expanded by the inner shell
+    if "${runner[@]}" bash -c '
+        status=0
+        while (($#)); do
+            gsettings set org.gnome.desktop.interface "$1" "$2" || status=1
+            shift 2
+        done
+        exit "$status"' bash "${pairs[@]}" >/dev/null 2>&1; then
+        ui_ok "Desktop appearance" "dark, adw-gtk3, WhiteSur-dark, Roboto Flex"
+    else
+        ui_warn "Desktop appearance" "some gsettings keys could not be set"
+    fi
 }
 
 # Desktop colours follow the wallpaper through a user service that ships with

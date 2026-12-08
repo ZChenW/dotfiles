@@ -28,6 +28,12 @@ build_snapshot_mappings() {
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/environment.d|configs/config/environment.d|required"
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/qt5ct|configs/config/qt5ct|required"
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/qt6ct|configs/config/qt6ct|required"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/autostart/waywallen.desktop|configs/config/autostart/waywallen.desktop|optional"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0/gtk.css|configs/config/gtk-3.0/gtk.css|optional"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0/gtk.css|configs/config/gtk-4.0/gtk.css|optional"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/fontconfig/conf.d/50-cjk-sc.conf|configs/config/fontconfig/conf.d/50-cjk-sc.conf|optional"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/chromium-flags.conf|configs/config/chromium-flags.conf|optional"
+    "file|${XDG_CONFIG_HOME:-$HOME/.config}/xdg-terminals.list|configs/config/xdg-terminals.list|optional"
     "dir|${XDG_CONFIG_HOME:-$HOME/.config}/cava|configs/config/cava|required"
     "file|$HOME/.zshrc|configs/home/.zshrc|required"
     "file|$HOME/.zprofile|configs/home/.zprofile|optional"
@@ -309,28 +315,22 @@ snapshot_capture_mapping() (
     target="$stage/content"
         if [[ "$mode" == dir ]]; then
             mkdir -p "$target"
-            # Preserve committed first-install seeds, never the generated palette.
-            if [[ "$dest" == configs/config/waybar || "$dest" == configs/config/wlogout ]]; then
-                [[ ! -f "$repo_root/$dest/colors.css" ]] || cp -p "$repo_root/$dest/colors.css" "$target/"
-            fi
             local -a rsync_args=(-a --delete --delete-excluded)
             for exclude in "${SNAPSHOT_RSYNC_EXCLUDES[@]}"; do
                 rsync_args+=(--exclude="$exclude")
             done
-            case "$dest" in
-                configs/config/waybar | configs/config/wlogout)
-                    # colors.css is runtime output of waywallen-theme-sync. Keep
-                    # the committed seed file stable instead of snapshotting the
-                    # currently selected wallpaper palette.
-                    rsync_args+=(--filter="P /colors.css" --exclude=/colors.css)
-                    if [[ "$dest" == configs/config/waybar ]]; then
-                        rsync_args+=(--exclude=/brightness-module.json)
-                    fi
-                    ;;
-                configs/config/niri)
-                    rsync_args+=(--exclude=/theme-colors.kdl)
-                    ;;
-            esac
+            # Generated files (DOTFILES_GENERATED_FILES): keep the committed
+            # seed, never the palette or cache of the current wallpaper.
+            local entry _group dir file seed
+            for entry in "${DOTFILES_GENERATED_FILES[@]}"; do
+                IFS='|' read -r _group dir file seed <<<"$entry"
+                [[ "$dest" == "configs/config/$dir" ]] || continue
+                if [[ "$seed" == seed && -f "$repo_root/$dest/$file" ]]; then
+                    mkdir -p "$(dirname "$target/$file")"
+                    cp -p "$repo_root/$dest/$file" "$target/$file"
+                fi
+                rsync_args+=(--filter="P /$file" --exclude="/$file")
+            done
             rsync "${rsync_args[@]}" -- "$src/" "$target/"
         else
             install -Dm644 -- "$src" "$target"
@@ -419,6 +419,9 @@ snapshot_normalize_captured_files() {
         if [[ -d "$path" ]]; then
             while IFS= read -r found; do
                 [[ -n "$found" ]] || continue
+                # fcitx5 writes its own files with a trailing blank line;
+                # stripping it makes every Update see a change.
+                [[ "$found" == "$repo_root/configs/config/fcitx5/"* ]] && continue
                 snapshot_normalize_text_file "$found"
             done < <(find "$path" -type f 2>/dev/null)
         else

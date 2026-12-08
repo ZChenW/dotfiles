@@ -317,9 +317,9 @@ Secrets still belong in `~/.zshrc.local`, never in a host overlay.
 | Group | Restored paths |
 |-------|----------------|
 | `shell` | `~/.zshrc`, `~/.zprofile`, `~/.zshrc.local` |
-| `desktop` | `~/.config/niri`, Waybar, wlogout, `waywallen-theme`, the `waywallen-theme-sync` user service, the IdleFlow policy, fcitx5, mako, environment.d, qt5ct, qt6ct |
+| `desktop` | `~/.config/niri`, Waybar, wlogout, `waywallen-theme`, the `waywallen-theme-sync` user service, the IdleFlow policy, fcitx5, mako, environment.d, qt5ct, qt6ct, `autostart/waywallen.desktop` (starts the wallpaper daemon at login), `gtk-3.0/gtk.css` and `gtk-4.0/gtk.css` (import the wallpaper colours), `fontconfig/conf.d/50-cjk-sc.conf` (Simplified Chinese glyphs for CJK fallback) |
 | `terminal` | `~/.config/kitty`, fastfetch, cava |
-| `apps` | mimeapps.list, user-dirs.dirs, git/ignore |
+| `apps` | mimeapps.list, user-dirs.dirs (its folders are created too), git/ignore, `chromium-flags.conf`, `xdg-terminals.list` |
 | `editors` | Code/Cursor `settings.json`, `keybindings.json`, optional `snippets/` |
 | `local-bin` | `toggle-wlsunset`, `power-menu`, `kitty-mode` (what `Mod+T` opens), `waywallen-theme-sync` |
 | `media` | `~/Pictures/wallpapers` |
@@ -348,10 +348,33 @@ with `--restore-only`). It renders every template in
 and rewrites `~/.config/matugen/config.toml` on each run.
 
 Files it generates are preserved during update and never captured by a
-snapshot: `waybar/colors.css`, `wlogout/colors.css` and
-`niri/theme-colors.kdl`. The committed `colors.css` copies are used only as
-first-install seeds. `~/.config/swaylock/config` is generated too and uses
-`swaylock-effects` options, so plain `swaylock` cannot read it.
+snapshot: `waybar/colors.css`, `wlogout/colors.css`, `niri/theme-colors.kdl`,
+`kitty/matugen.conf` and `cava/config`, plus fcitx5's
+`conf/cached_layouts`. The list is `DOTFILES_GENERATED_FILES` in
+`scripts/portability.sh`; committed copies are only seeds for a machine that
+has none yet. `~/.config/swaylock/config` and the GTK `waywallen-colors.css`
+files are generated too (never in the repo). The swaylock file uses
+`swaylock-effects` options, so plain `swaylock` cannot read it. Nothing is
+themed until waywallen runs, which `autostart/waywallen.desktop` takes care
+of at login.
+
+The same step sets the GTK appearance with `gsettings` (dark colour scheme,
+`adw-gtk3`, `WhiteSur-dark` icons, the Adwaita cursor at 27 px, Roboto Flex
+12), so libadwaita, the portal and the browsers follow it. On tty1, where
+there is no session bus, it runs under `dbus-run-session`; without
+`gsettings` it warns and carries on.
+
+Moving to a new machine:
+
+- `~/.local/share/keyrings/login.keyring` only unlocks at login when the new
+  machine's login password matches the old one's. Otherwise apps that keep
+  secrets there (Chromium's cookie key, `gh`, VS Code and Cursor sign-ins)
+  prompt or fail; use the same password, or change the keyring's password
+  with seahorse.
+- On niri, Chromium does not detect a desktop with a keyring and falls back
+  to its basic password store, which cannot read a copied profile.
+  `chromium-flags.conf` (`--password-store=gnome-libsecret`) keeps it on
+  gnome-keyring; start Chromium only after it is in place.
 
 ## Package Manifests
 
