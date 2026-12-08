@@ -167,6 +167,52 @@ class DisplaysGtkTest(unittest.TestCase):
         self.assertTrue(self.app.apply.get_sensitive())
         self.wait(lambda: True)
 
+    def test_wheel_scrolls_the_cards_until_a_control_is_focused(self):
+        from gi.repository import Gdk, Gtk
+        # Short enough that the fixture's two cards overflow and the wheel can scroll them.
+        self.app.scroller.set_max_content_height(120)
+        self.app.scroller.set_min_content_height(120)
+        page = self.app.scroller.get_vadjustment()
+        self.wait(lambda: page.get_upper() - page.get_page_size() > 50)
+
+        def control(text):
+            name, found = f"{self.app.rows[0]['name']} {text}", []
+
+            def walk(widget):
+                if widget.get_accessible().get_name() == name:
+                    found.append(widget)
+                elif isinstance(widget, Gtk.Container):
+                    widget.foreach(walk)
+            walk(self.app.cards)
+            return found[0]
+
+        def wheel(widget):
+            event = Gdk.Event.new(Gdk.EventType.SCROLL)
+            event.scroll.direction = Gdk.ScrollDirection.DOWN
+            event.scroll.window = self.app.window.get_window()
+            event.set_device(Gdk.Display.get_default().get_default_seat().get_pointer())
+            Gtk.propagate_event(widget, event)
+            self.wait(lambda: True)
+
+        scale, rotation = control('缩放'), control('旋转')
+        settings = self.app.rows[0]['settings']
+        before = dict(scale=settings['scale'], transform=settings['transform'])
+        self.app.apply.grab_focus()  # Away from every card control.
+        for control in (scale, rotation):
+            top = page.get_value()
+            wheel(control)
+            self.assertGreater(page.get_value(), top)
+        self.assertEqual(settings['scale'], before['scale'])
+        self.assertEqual(settings['transform'], before['transform'])
+        self.assertFalse(self.app.apply.get_sensitive())
+        # Clicked (focused), the control itself takes the wheel and the cards stay put.
+        for control, key in ((scale, 'scale'), (rotation, 'transform')):
+            control.grab_focus()
+            top = page.get_value()
+            wheel(control)
+            self.assertNotEqual(settings[key], before[key])
+            self.assertEqual(page.get_value(), top)
+
     def test_window_maps_with_its_cards(self):
         # niri centres a floating window by its first size; it must not map empty and grow.
         self.assertFalse(self.mapped_before_load)

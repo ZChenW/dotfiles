@@ -305,6 +305,17 @@ def create_application():
     from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
     GLib.set_prgname(APP_ID)
 
+    def wheel_when_focused(widget, _event):
+        """Combo and spin boxes take the wheel only once clicked or tabbed into. Otherwise
+        the wheel scrolls the cards: passing over one on the way to the third display
+        changed its scale, VRR or refresh rate."""
+        focus = widget.get_toplevel().get_focus()
+        if focus is not None and (focus == widget or focus.is_ancestor(widget)):
+            return False  # The control's own handler changes the value.
+        # Skip the control's handler; unhandled, the event bubbles up to the ScrolledWindow.
+        widget.stop_emission_by_name('scroll-event')
+        return False
+
     class Canvas(Gtk.DrawingArea):
         """Enabled outputs drawn to scale; drag one to place it next to another."""
 
@@ -445,7 +456,7 @@ def create_application():
             hint = Gtk.Label(label='拖动屏幕调整相对位置，松开后自动贴边', xalign=0)
             hint.set_opacity(0.7)
             box.pack_start(hint, False, False, 0)
-            scroll = Gtk.ScrolledWindow()
+            self.scroller = scroll = Gtk.ScrolledWindow()
             scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             scroll.set_max_content_height(420)
             scroll.set_propagate_natural_height(True)
@@ -593,6 +604,7 @@ def create_application():
                 box.add(Gtk.Label(label=text, xalign=0))
                 widget.get_accessible().set_name(f"{row['name']} {text}")
                 widget.set_hexpand(True)
+                widget.connect('scroll-event', wheel_when_focused)
                 box.add(widget)
                 grid.attach(box, column, line, 1, 1)
                 return widget
