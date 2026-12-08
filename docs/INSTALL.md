@@ -135,6 +135,8 @@ Non-interactive flow for scripts or a new machine:
 ./install.sh --install-profile standard --yes
 ./install.sh --install-profile lightweight --dry-run --yes
 ./install.sh --install-profile lightweight --yes
+./install.sh --install-profile personal --dry-run --yes
+./install.sh --install-profile personal --yes
 ```
 
 Preview planned changes without modifying `$HOME`:
@@ -158,10 +160,17 @@ After choosing Install, choose an installation profile first:
   group including wallpapers. It excludes games, Office, duplicate
   browsers, communication clients, KDE applications, heavyweight media tools,
   and specialist toolchains.
+- **Personal** is the scope for a personal main machine, while the Standard
+  machine stays the test bench. It keeps the Lightweight-style development
+  tools plus Chromium, Edge Beta, Firefox, Obsidian, Zotero, WeChat, VS Code,
+  Cursor, VLC and the GNOME helpers Waybar opens. It drops Standard's extra
+  terminals and compositors, KDE apps and KWallet, games, Office, meeting and
+  remote-desktop clients, and specialist toolchains (TeX, Haskell, R,
+  Jupyter, QEMU, Docker).
 
 Then choose **Automatic** (recommended) or **Customize**. Automatic applies the
 profile defaults and presents one final review. Customize exposes the existing
-package and configuration-group controls. Lightweight never offers
+package and configuration-group controls. Lightweight and Personal never offer
 machine-local packages.
 
 Interactive menus support Up/Down, Enter, and number shortcuts. The final
@@ -184,6 +193,7 @@ operations or `--debug` for raw commands.
 | `./install.sh --yes` | Non-interactive: portable packages + all config groups |
 | `./install.sh --install-profile standard --yes` | Explicit Standard install |
 | `./install.sh --install-profile lightweight --yes` | Explicit Lightweight install |
+| `./install.sh --install-profile personal --yes` | Explicit Personal install |
 | `./install.sh --packages-only` | Install packages only |
 | `./install.sh --skip-packages` | Restore configs only |
 | `./install.sh --full-packages` | Include `packages/arch-machine-local.txt` |
@@ -314,12 +324,14 @@ Software is managed through files in `packages/`:
 | `arch-apps.txt` | User applications from official repositories | yes |
 | `arch-aur.txt` | AUR and foreign packages | Standard unless `--no-aur` |
 | `arch-lightweight.txt` | Lightweight official and AUR allowlist | Lightweight only |
+| `arch-personal.txt` | Personal official and AUR allowlist | Personal only |
 | `arch-machine-local.txt` | Kernel, firmware, boot, GPU, audio stack | no |
 | `arch-exclude.txt` | Packages excluded from automation | never |
 
 Standard restores the existing portable software set. Lightweight reads only
-`arch-lightweight.txt`. Machine-local packages are skipped unless Standard is
-combined with `--full-packages`; that flag is rejected for Lightweight. The
+`arch-lightweight.txt`, and Personal reads only `arch-personal.txt`.
+Machine-local packages are skipped unless Standard is combined with
+`--full-packages`; that flag is rejected for Lightweight and Personal. The
 installer never removes packages when switching profiles and reports
 out-of-profile packages for manual review.
 
@@ -367,7 +379,8 @@ commit/push. It never stashes, resets, merges, or guesses through divergence.
 Package ownership is profile-specific. Standard updates only
 `arch-essential.txt`, `arch-desktop.txt`, `arch-apps.txt`, `arch-aur.txt`,
 `arch-machine-local.txt`, and `arch-exclude.txt`. Lightweight updates only
-`arch-lightweight.txt`, using explicitly installed packages while filtering
+`arch-lightweight.txt` and Personal only `arch-personal.txt`, each using
+explicitly installed packages while filtering
 machine-local packages, base packages, AUR helpers, and global exclusions. A
 no-op Snapshot skips commit and push. Snapshot stages only managed paths and
 never uses `git add .`.

@@ -127,4 +127,19 @@ expect_contains "$out" '/srv/people/tester/Projects/dotfiles'
 expect_contains "$out" '/srv/people/tester/.dotfiles-first-boot'
 expect_absent "$out" '/home/tester'
 
+echo "==> test 10: every dotfiles installation profile is accepted"
+for profile in standard lightweight personal; do
+    if ! valid_profile "$profile"; then
+        echo "Expected installation profile to be valid: $profile" >&2
+        exit 1
+    fi
+done
+if valid_profile workstation; then
+    echo "Expected an unknown installation profile to be rejected" >&2
+    exit 1
+fi
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no ARCH_INSTALL_PROFILE=personal)"
+expect_contains "$out" "profile=personal"
+expect_contains "$out" "install.sh --install-profile personal --yes"
+
 echo "All arch-install tests passed."

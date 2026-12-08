@@ -161,7 +161,7 @@ valid_disk() {
 valid_hostname() { [[ $1 =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; }
 valid_user() { [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ && $1 != root ]]; }
 valid_timezone() { [[ -f /usr/share/zoneinfo/$1 ]]; }
-valid_profile() { [[ $1 == standard || $1 == lightweight ]]; }
+valid_profile() { [[ $1 == standard || $1 == lightweight || $1 == personal ]]; }
 valid_yes_no() { [[ $1 == yes || $1 == no ]]; }
 valid_number() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
 valid_home() { [[ $1 == /* && $1 != / && $1 != *$'\n'* && $1 != *'|'* ]]; }
@@ -229,7 +229,7 @@ ask_questions() {
             "Disk password, asked at every boot (Enter = same as login)" ARCH_INSTALL_PASSWORD
     fi
     ask ARCH_INSTALL_TIMEZONE "Time zone" "America/New_York" valid_timezone
-    ask ARCH_INSTALL_PROFILE "Dotfiles profile (standard/lightweight)" "standard" valid_profile
+    ask ARCH_INSTALL_PROFILE "Dotfiles profile (standard/lightweight/personal)" "standard" valid_profile
     # Swap as large as RAM so hibernate always fits.
     ARCH_INSTALL_SWAP_GIB=${ARCH_INSTALL_SWAP_GIB:-$(ram_gib)}
     valid_number "$ARCH_INSTALL_SWAP_GIB" || die "ARCH_INSTALL_SWAP_GIB=$ARCH_INSTALL_SWAP_GIB is not valid"

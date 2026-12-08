@@ -46,6 +46,7 @@ Preview first:
 ./install.sh --dry-run               # preview install
 ./install.sh --install-profile standard --yes
 ./install.sh --install-profile lightweight --yes
+./install.sh --install-profile personal --yes
 ./install.sh --skip-packages         # restore configs only
 ./install.sh --packages-only         # install packages only
 ./install.sh --no-aur                # skip AUR packages
@@ -92,7 +93,9 @@ Do not add a second idle daemon, locker or theme hook beside these.
   Configure a new machine, then run `./install.sh --snapshot --no-commit` to
   capture its hardware settings.
 - Standard is the default complete portable scope; Lightweight is the
-  X230-friendly Waybar daily-development scope.
+  X230-friendly Waybar daily-development scope; Personal is the personal
+  main-machine scope: personal apps and browsers without Standard's test-bench
+  terminals, compositors and specialist toolchains.
 - The selected installation profile is saved only after a successful real
   install and is reused by Update and Snapshot.
 - Update only consumes repository state. Snapshot is the explicit publication

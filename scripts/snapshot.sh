@@ -10,6 +10,8 @@ source "$DOTFILES_UI_SCRIPT_DIR/ui.sh"
 source "$DOTFILES_UI_SCRIPT_DIR/repo-sync.sh"
 # shellcheck source=scripts/portability.sh
 source "$DOTFILES_UI_SCRIPT_DIR/portability.sh"
+# shellcheck source=scripts/install-profile.sh
+source "$DOTFILES_UI_SCRIPT_DIR/install-profile.sh"
 
 build_snapshot_mappings() {
     SNAPSHOT_MAPPINGS=(
@@ -52,8 +54,8 @@ snapshot_profile_package_paths() {
     local install_profile="${INSTALL_PROFILE:-standard}"
     local manifest
 
-    if [[ "$install_profile" == lightweight ]]; then
-        printf 'packages/arch-lightweight.txt\n'
+    if manifest="$(install_profile_manifest "$install_profile")"; then
+        printf 'packages/%s\n' "$manifest"
         return 0
     fi
 

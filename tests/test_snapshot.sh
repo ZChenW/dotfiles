@@ -505,16 +505,28 @@ echo "==> test 13: Snapshot manages only the active profile package manifests"
 INSTALL_PROFILE=lightweight
 lightweight_paths="$(snapshot_managed_paths "$fake_repo")"
 if [[ "$lightweight_paths" != *"packages/arch-lightweight.txt"* \
-    || "$lightweight_paths" == *"packages/arch-essential.txt"* ]]; then
+    || "$lightweight_paths" == *"packages/arch-essential.txt"* \
+    || "$lightweight_paths" == *"packages/arch-personal.txt"* ]]; then
     echo "Expected Lightweight Snapshot to own only arch-lightweight.txt" >&2
     printf '%s\n' "$lightweight_paths" >&2
+    exit 1
+fi
+
+INSTALL_PROFILE=personal
+personal_paths="$(snapshot_managed_paths "$fake_repo")"
+if [[ "$personal_paths" != *"packages/arch-personal.txt"* \
+    || "$personal_paths" == *"packages/arch-essential.txt"* \
+    || "$personal_paths" == *"packages/arch-lightweight.txt"* ]]; then
+    echo "Expected Personal Snapshot to own only arch-personal.txt" >&2
+    printf '%s\n' "$personal_paths" >&2
     exit 1
 fi
 
 INSTALL_PROFILE=standard
 standard_paths="$(snapshot_managed_paths "$fake_repo")"
 if [[ "$standard_paths" != *"packages/arch-essential.txt"* \
-    || "$standard_paths" == *"packages/arch-lightweight.txt"* ]]; then
+    || "$standard_paths" == *"packages/arch-lightweight.txt"* \
+    || "$standard_paths" == *"packages/arch-personal.txt"* ]]; then
     echo "Expected Standard Snapshot to own only Standard manifests" >&2
     printf '%s\n' "$standard_paths" >&2
     exit 1

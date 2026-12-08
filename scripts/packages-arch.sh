@@ -7,6 +7,8 @@ set -euo pipefail
 DOTFILES_UI_SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/ui.sh
 source "$DOTFILES_UI_SCRIPT_DIR/ui.sh"
+# shellcheck source=scripts/install-profile.sh
+source "$DOTFILES_UI_SCRIPT_DIR/install-profile.sh"
 
 declare -a ESSENTIAL_PACKAGES=(
     git rsync zsh python
@@ -267,12 +269,12 @@ collect_packages_from_files() {
     dedupe_packages _packages_ref
 }
 
-count_standard_packages_excluded_by_lightweight() {
+count_standard_packages_excluded_by_profile() {
     local repo_root="$1"
-    local -n _lightweight_packages_ref="$2"
+    local -n _profile_packages_ref="$2"
     local packages_dir="$repo_root/packages"
     local -a standard_packages=() exclude_packages=()
-    local -A lightweight_set=()
+    local -A profile_set=()
     local pkg excluded_count=0
 
     collect_packages_from_files standard_packages \
@@ -283,11 +285,11 @@ count_standard_packages_excluded_by_lightweight() {
     read_package_file "$packages_dir/arch-exclude.txt" exclude_packages
     filter_excluded_packages standard_packages exclude_packages
 
-    for pkg in "${_lightweight_packages_ref[@]}"; do
-        lightweight_set["$pkg"]=1
+    for pkg in "${_profile_packages_ref[@]}"; do
+        profile_set["$pkg"]=1
     done
     for pkg in "${standard_packages[@]}"; do
-        [[ -n "${lightweight_set[$pkg]+x}" ]] && continue
+        [[ -n "${profile_set[$pkg]+x}" ]] && continue
         ((++excluded_count)) || true
     done
 
@@ -797,12 +799,14 @@ install_package_files() {
     local packages_dir="$repo_root/packages"
 
     local -a package_files=()
-    if [[ "$install_profile" == lightweight ]]; then
-        if [[ ! -f "$packages_dir/arch-lightweight.txt" ]]; then
-            ui_error "Lightweight package manifest is missing: packages/arch-lightweight.txt"
+    local profile_manifest="" profile_label
+    profile_label="$(install_profile_label "$install_profile")"
+    if profile_manifest="$(install_profile_manifest "$install_profile")"; then
+        if [[ ! -f "$packages_dir/$profile_manifest" ]]; then
+            ui_error "$profile_label package manifest is missing: packages/$profile_manifest"
             return 1
         fi
-        package_files=("$packages_dir/arch-lightweight.txt")
+        package_files=("$packages_dir/$profile_manifest")
         include_machine_local=false
     else
         package_files=(
@@ -840,14 +844,14 @@ install_package_files() {
         ui_ok "AUR packages" "${#aur_packages[@]} packages"
         ui_note "Official package names: ${official_packages[*]:-(none)}"
         ui_note "AUR package names: ${aur_packages[*]:-(none)}"
-        if [[ "$install_profile" == lightweight ]]; then
-            local lightweight_excluded_count
-            lightweight_excluded_count="$(
-                count_standard_packages_excluded_by_lightweight \
+        if [[ -n "$profile_manifest" ]]; then
+            local profile_excluded_count
+            profile_excluded_count="$(
+                count_standard_packages_excluded_by_profile \
                     "$repo_root" all_packages
             )"
-            ui_note "Lightweight excludes $lightweight_excluded_count Standard packages."
-            ui_note "Lightweight exclusions: games, Office, duplicate browsers, communication clients, KDE apps, heavyweight media and specialist toolchains."
+            ui_note "$profile_label excludes $profile_excluded_count Standard packages."
+            ui_note "$profile_label exclusions: $(install_profile_exclusions "$install_profile")"
         fi
         if [[ "$include_machine_local" != true && ${#machine_local_packages[@]} -gt 0 ]]; then
             ui_warn "Machine-local skipped" "use --full-packages"
@@ -925,31 +929,32 @@ export_package_snapshot() {
     fi
     canonicalize_snapshot_packages native_packages foreign_packages
 
-    if [[ "$install_profile" == lightweight ]]; then
-        local -a lightweight_packages=() lightweight_exclude=()
-        local -A lightweight_exclude_set=()
-        local lightweight_pkg
+    local profile_manifest
+    if profile_manifest="$(install_profile_manifest "$install_profile")"; then
+        local -a profile_packages=() profile_exclude=()
+        local -A profile_exclude_set=()
+        local profile_pkg
 
-        read_package_file "$packages_dir/arch-exclude.txt" lightweight_exclude
-        for lightweight_pkg in "${lightweight_exclude[@]}"; do
-            lightweight_exclude_set["$lightweight_pkg"]=1
+        read_package_file "$packages_dir/arch-exclude.txt" profile_exclude
+        for profile_pkg in "${profile_exclude[@]}"; do
+            profile_exclude_set["$profile_pkg"]=1
         done
 
-        for lightweight_pkg in "${native_packages[@]}" "${foreign_packages[@]}"; do
-            is_default_excluded_pkg "$lightweight_pkg" && continue
-            is_machine_local_pkg "$lightweight_pkg" && continue
-            [[ -n "${lightweight_exclude_set[$lightweight_pkg]+x}" ]] && continue
-            lightweight_packages+=("$lightweight_pkg")
+        for profile_pkg in "${native_packages[@]}" "${foreign_packages[@]}"; do
+            is_default_excluded_pkg "$profile_pkg" && continue
+            is_machine_local_pkg "$profile_pkg" && continue
+            [[ -n "${profile_exclude_set[$profile_pkg]+x}" ]] && continue
+            profile_packages+=("$profile_pkg")
         done
 
-        write_package_file "$packages_dir/arch-lightweight.txt" \
-            "# Lightweight daily development machine packages (official and AUR)." \
-            "${lightweight_packages[@]}"
+        write_package_file "$packages_dir/$profile_manifest" \
+            "$(install_profile_manifest_header "$install_profile")" \
+            "${profile_packages[@]}"
 
-        ui_ok "Lightweight export complete"
+        ui_ok "$(install_profile_label "$install_profile") export complete"
         ui_table_header "manifest" "lines"
-        ui_table_row "arch-lightweight.txt" \
-            "$(package_manifest_line_count "$packages_dir/arch-lightweight.txt")"
+        ui_table_row "$profile_manifest" \
+            "$(package_manifest_line_count "$packages_dir/$profile_manifest")"
         ui_warn "Machine-local and installer helpers" "excluded"
         return 0
     fi

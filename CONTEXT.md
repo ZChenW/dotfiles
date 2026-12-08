@@ -12,6 +12,10 @@ _Avoid_: Minimal update, minimal install
 The default machine profile containing the repository's complete portable software scope.
 _Avoid_: Full profile, full packages
 
+**Personal installation profile**:
+A machine profile for a personal main machine: the Lightweight-like development scope plus personal apps and browsers, without the Standard profile's test-bench duplicates (extra terminals, compositors, the KDE keyring) or its specialist toolchains. Like Lightweight, it owns one manifest that is both its install list and its snapshot output.
+_Avoid_: Workstation profile, P16 profile
+
 **Lightweight daily development machine**:
 A resource-constrained computer intended for routine coding, browsing, communication, and desktop use rather than gaming, media production, or heavyweight specialist workloads.
 _Avoid_: Minimal computer, full workstation

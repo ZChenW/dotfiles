@@ -22,9 +22,15 @@ cat >"$fake_bin/pacman" <<'EOF'
 #!/usr/bin/env bash
 case "${1:-}" in
     -Slq)
-        sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' \
-            "$DOTFILES_TEST_REPO/packages/arch-lightweight.txt" |
-            grep -Ev '^(rime-ice-pinyin-git|visual-studio-code-bin)$'
+        {
+            sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' \
+                "$DOTFILES_TEST_REPO/packages/arch-lightweight.txt" |
+                grep -Ev '^(rime-ice-pinyin-git|visual-studio-code-bin)$'
+            sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' \
+                "$DOTFILES_TEST_REPO/packages/arch-personal.txt" |
+                grep -Ev -e '-(bin|git)$' \
+                    -e '^(clipse|ddcutil-service|maplemono-.*|swaylock-effects|wechat|whitesur-icon-theme|wlogout)$'
+        } | sort -u
         ;;
     -Qq)
         printf '%s\n' git firefox
@@ -160,6 +166,23 @@ if command -v script >/dev/null 2>&1; then
         exit 1
     fi
 
+    echo "==> a saved Personal profile is the interactive default"
+    personal_menu_home="$tmp_dir/personal-menu-home"
+    mkdir -p "$personal_menu_home/.local/state/dotfiles"
+    printf 'personal\n' \
+        >"$personal_menu_home/.local/state/dotfiles/install-profile"
+    personal_menu_command="HOME=\"$personal_menu_home\" DOTFILES_TEST_REPO=\"$REPO_ROOT\" DOTFILES_PACMAN_DB_ROOT=\"$fake_pacman_db\" PATH=\"$fake_bin:$PATH\" TERM=xterm DOTFILES_COLOR=never \"$REPO_ROOT/install.sh\" --menu --dry-run --no-aur --ascii --no-color"
+    personal_menu_output="$(
+        printf '1\n\n1\n3\n' |
+            script -qec "$personal_menu_command" /dev/null
+    )"
+    if ! grep -Eq 'Installation profile:? +Personal' <<<"$personal_menu_output" \
+        || [[ "$personal_menu_output" != *"Cancelled"* ]]; then
+        echo "Expected Enter to accept the saved Personal profile default" >&2
+        printf '%q\n' "$personal_menu_output" >&2
+        exit 1
+    fi
+
     echo "==> Customize remains reachable and cancellation is non-persistent"
     customize_home="$tmp_dir/customize-home"
     mkdir -p "$customize_home"
@@ -234,17 +257,63 @@ if [[ "$no_aur_output" != *"Unavailable without AUR"* \
     exit 1
 fi
 
-echo "==> Lightweight rejects machine-local packages, and the desktop-shell option is gone"
+echo "==> Personal profile keeps personal apps and drops the Standard test bench"
+personal_home="$tmp_dir/personal-home"
+mkdir -p "$personal_home"
+personal_output="$(
+    HOME="$personal_home" \
+    DOTFILES_TEST_REPO="$REPO_ROOT" \
+    DOTFILES_PACMAN_DB_ROOT="$fake_pacman_db" \
+    PATH="$fake_bin:$PATH" \
+        "$REPO_ROOT/install.sh" \
+        --install-profile Personal --packages-only --yes --dry-run \
+        --debug --ascii --no-color 2>&1
+)"
+if ! grep -Eq 'Installation profile:? +Personal' <<<"$personal_output"; then
+    echo "Expected dry-run plan to identify the Personal installation profile" >&2
+    printf '%s\n' "$personal_output" >&2
+    exit 1
+fi
+for required in chromium firefox microsoft-edge-beta-bin obsidian-bin wechat \
+    kitty niri "[OK] codex"; do
+    if [[ "$personal_output" != *"$required"* ]]; then
+        echo "Expected Personal package plan to include: $required" >&2
+        printf '%s\n' "$personal_output" >&2
+        exit 1
+    fi
+done
+for excluded in steam libreoffice-still hyprland wezterm ghostty kwallet-pam \
+    texlive-meta openai-codex; do
+    if [[ "$personal_output" == *"$excluded"* ]]; then
+        echo "Expected Personal package plan to exclude: $excluded" >&2
+        printf '%s\n' "$personal_output" >&2
+        exit 1
+    fi
+done
+if ! grep -Eq 'Personal excludes [0-9]+ Standard packages' \
+    <<<"$personal_output"; then
+    echo "Expected Personal plan to quantify the Standard package reduction" >&2
+    printf '%s\n' "$personal_output" >&2
+    exit 1
+fi
+if [[ -e "$personal_home/.local/state/dotfiles/install-profile" ]]; then
+    echo "Personal dry-run must not save installation profile state" >&2
+    exit 1
+fi
+
+echo "==> allowlist profiles reject machine-local packages, and the desktop-shell option is gone"
 invalid_combinations=(
     "--install-profile lightweight --full-packages"
+    "--install-profile personal --full-packages"
     "--install-profile lightweight --desktop-shell waybar"
+    "--install-profile workstation"
     "--desktop-shell dual"
 )
 for flags in "${invalid_combinations[@]}"; do
     # shellcheck disable=SC2086
     if HOME="$fake_home" PATH="$fake_bin:$PATH" \
         "$REPO_ROOT/install.sh" $flags --yes --dry-run >/dev/null 2>&1; then
-        echo "Expected invalid Lightweight combination to fail: $flags" >&2
+        echo "Expected invalid profile combination to fail: $flags" >&2
         exit 1
     fi
 done

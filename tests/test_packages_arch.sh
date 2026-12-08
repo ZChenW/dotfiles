@@ -222,20 +222,7 @@ if [[ "$resolved" != requested ]]; then
     exit 1
 fi
 
-echo "==> test 6: Lightweight snapshot updates only its owned manifest"
-profile_repo="$tmp_dir/profile-repo"
-mkdir -p "$profile_repo/packages"
-for manifest in arch-essential arch-desktop arch-apps arch-aur arch-machine-local arch-exclude; do
-    printf '# %s\nkeep-%s\n' "$manifest" "$manifest" \
-        >"$profile_repo/packages/$manifest.txt"
-done
-printf '# Lightweight\nold-lightweight\n' \
-    >"$profile_repo/packages/arch-lightweight.txt"
-standard_before="$(
-    find "$profile_repo/packages" -type f ! -name arch-lightweight.txt \
-        -exec sha256sum {} + | sort
-)"
-
+echo "==> test 6: allowlist profile snapshots update only their owned manifest"
 cat >"$fakebin/pacman" <<'EOF'
 #!/usr/bin/bash
 case "${1:-}" in
@@ -252,28 +239,66 @@ esac
 EOF
 chmod +x "$fakebin/pacman"
 
-PATH="$fakebin:/usr/bin" export_package_snapshot "$profile_repo" lightweight >/dev/null
+for allowlist_profile in lightweight personal; do
+    owned_manifest="arch-$allowlist_profile.txt"
+    profile_repo="$tmp_dir/profile-repo-$allowlist_profile"
+    mkdir -p "$profile_repo/packages"
+    for manifest in arch-essential arch-desktop arch-apps arch-aur arch-machine-local arch-exclude arch-lightweight arch-personal; do
+        printf '# %s\nkeep-%s\n' "$manifest" "$manifest" \
+            >"$profile_repo/packages/$manifest.txt"
+    done
+    others_before="$(
+        find "$profile_repo/packages" -type f ! -name "$owned_manifest" \
+            -exec sha256sum {} + | sort
+    )"
 
-standard_after="$(
-    find "$profile_repo/packages" -type f ! -name arch-lightweight.txt \
-        -exec sha256sum {} + | sort
-)"
-if [[ "$standard_before" != "$standard_after" ]]; then
-    echo "Lightweight snapshot changed a Standard-owned manifest" >&2
+    unset INSTALLED_NAMES PROVIDES_INDEX INSTALLED_PACKAGE_INDEX_INITIALIZED
+    PATH="$fakebin:/usr/bin" \
+        export_package_snapshot "$profile_repo" "$allowlist_profile" >/dev/null
+
+    others_after="$(
+        find "$profile_repo/packages" -type f ! -name "$owned_manifest" \
+            -exec sha256sum {} + | sort
+    )"
+    if [[ "$others_before" != "$others_after" ]]; then
+        echo "$allowlist_profile snapshot changed a manifest it does not own" >&2
+        exit 1
+    fi
+    for expected in firefox git steam visual-studio-code-bin cursor-bin; do
+        if ! grep -Fxq "$expected" "$profile_repo/packages/$owned_manifest"; then
+            echo "Expected $allowlist_profile snapshot to include explicit package: $expected" >&2
+            exit 1
+        fi
+    done
+    for excluded in base linux keep-"arch-$allowlist_profile"; do
+        if grep -Fxq "$excluded" "$profile_repo/packages/$owned_manifest"; then
+            echo "Expected $allowlist_profile snapshot to filter: $excluded" >&2
+            exit 1
+        fi
+    done
+done
+
+echo "==> test 6b: Personal manifest keeps personal apps and drops the test bench"
+for expected in chromium firefox microsoft-edge-beta-bin obsidian-bin wechat \
+    kitty niri waybar swaylock-effects wlogout nautilus; do
+    if ! grep -Fxq "$expected" "$REPO_ROOT/packages/arch-personal.txt"; then
+        echo "Personal manifest is missing: $expected" >&2
+        exit 1
+    fi
+done
+for excluded in alacritty ghostty wezterm konsole hyprland sway \
+    kwallet-pam kwalletmanager steam discord zoom libreoffice-still \
+    texlive-meta ghc r jupyterlab qemu-base; do
+    if grep -Fxq "$excluded" "$REPO_ROOT/packages/arch-personal.txt"; then
+        echo "Personal manifest should not include: $excluded" >&2
+        exit 1
+    fi
+done
+if [[ "$(head -n 1 "$REPO_ROOT/packages/arch-personal.txt")" != \
+    "# Personal machine packages (official and AUR)." ]]; then
+    echo "Personal manifest header changed" >&2
     exit 1
 fi
-for expected in firefox git steam visual-studio-code-bin cursor-bin; do
-    if ! grep -Fxq "$expected" "$profile_repo/packages/arch-lightweight.txt"; then
-        echo "Expected Lightweight snapshot to include explicit package: $expected" >&2
-        exit 1
-    fi
-done
-for excluded in base linux; do
-    if grep -Fxq "$excluded" "$profile_repo/packages/arch-lightweight.txt"; then
-        echo "Expected Lightweight snapshot to filter: $excluded" >&2
-        exit 1
-    fi
-done
 
 echo "==> test 7: package manifests use current Maple Mono AUR names"
 obsolete_maplemono_references="$(
@@ -412,7 +437,8 @@ for manifest in \
     arch-aur \
     arch-machine-local \
     arch-exclude \
-    arch-lightweight; do
+    arch-lightweight \
+    arch-personal; do
     printf '# %s\n' "$manifest" >"$migration_repo/packages/$manifest.txt"
 done
 cat >"$fakebin/pacman" <<'EOF'
@@ -435,7 +461,7 @@ esac
 EOF
 chmod +x "$fakebin/pacman"
 
-for profile in standard lightweight; do
+for profile in standard lightweight personal; do
     unset INSTALLED_NAMES PROVIDES_INDEX INSTALLED_PACKAGE_INDEX_INITIALIZED
     PATH="$fakebin:/usr/bin" \
         export_package_snapshot "$migration_repo" "$profile" >/dev/null
@@ -447,10 +473,10 @@ for profile in standard lightweight; do
         exit 1
     fi
 
-    if [[ "$profile" == lightweight ]]; then
-        exported_manifest="$migration_repo/packages/arch-lightweight.txt"
-    else
+    if [[ "$profile" == standard ]]; then
         exported_manifest="$migration_repo/packages/arch-aur.txt"
+    else
+        exported_manifest="$migration_repo/packages/arch-$profile.txt"
     fi
     for expected in \
         maplemono-ttf \

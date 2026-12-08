@@ -100,7 +100,7 @@ Options:
   --export-packages  Export current machine packages into packages/*.txt
   --restore-only     Skip packages and optional service actions
   --install-profile PROFILE
-                     Installation profile: standard or lightweight
+                     Installation profile: standard, lightweight or personal
   --snapshot         Refresh package manifests and managed configs from this machine
   --no-commit        With --snapshot: update files only, do not ask to commit
   --commit           With --snapshot: commit after checks, do not push
@@ -159,7 +159,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --install-profile)
             if (($# < 2)); then
-                ui_error "--install-profile requires standard or lightweight"
+                ui_error "--install-profile requires standard, lightweight or personal"
                 exit 2
             fi
             INSTALL_PROFILE="${2,,}"
@@ -231,13 +231,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 if ! INSTALL_PROFILE="$(resolve_install_profile "$INSTALL_PROFILE")"; then
-    ui_error "--install-profile must be standard or lightweight"
+    ui_error "--install-profile must be standard, lightweight or personal"
     exit 2
 fi
 
-if [[ "$INSTALL_PROFILE" == lightweight ]]; then
+if [[ "$INSTALL_PROFILE" != standard ]]; then
     if [[ "$FULL_PACKAGES" == true ]]; then
-        ui_error "Lightweight installation profile cannot include machine-local packages (--full-packages)."
+        ui_error "$(install_profile_label "$INSTALL_PROFILE") installation profile cannot include machine-local packages (--full-packages)."
         exit 2
     fi
 fi
@@ -566,9 +566,9 @@ run_interactive_customize() {
                     INCLUDE_AUR=false
                 fi
 
-                if [[ "$INSTALL_PROFILE" == lightweight ]]; then
+                if [[ "$INSTALL_PROFILE" != standard ]]; then
                     FULL_PACKAGES=false
-                    ui_warn "Machine-local packages" "not part of Lightweight"
+                    ui_warn "Machine-local packages" "not part of $(install_profile_label "$INSTALL_PROFILE")"
                 elif prompt_yes_no "Include machine-local packages?" "$([[ "$FULL_PACKAGES" == true ]] && printf y || printf n)"; then
                     FULL_PACKAGES=true
                 else
@@ -660,21 +660,26 @@ run_interactive_setup() {
 
     while true; do
         saved_profile="$(load_saved_install_profile 2>/dev/null || true)"
-        profile_default=1
-        [[ "${saved_profile:-$INSTALL_PROFILE}" == lightweight ]] && profile_default=2
+        case "${saved_profile:-$INSTALL_PROFILE}" in
+            lightweight) profile_default=2 ;;
+            personal) profile_default=3 ;;
+            *) profile_default=1 ;;
+        esac
 
         ui_stage 1 2 "Installation profile"
         ui_menu "Select" "$profile_default" \
             "Standard|Complete portable software scope" \
-            "Lightweight|Daily development scope for resource-constrained machines"
+            "Lightweight|Daily development scope for resource-constrained machines" \
+            "Personal|Main machine scope without test-bench extras"
         case "$UI_MENU_CHOICE" in
             1) INSTALL_PROFILE=standard ;;
             2) INSTALL_PROFILE=lightweight ;;
+            3) INSTALL_PROFILE=personal ;;
         esac
 
-        if [[ "$INSTALL_PROFILE" == lightweight ]]; then
+        if [[ "$INSTALL_PROFILE" != standard ]]; then
             if [[ "$FULL_PACKAGES" == true ]]; then
-                ui_error "Lightweight cannot include machine-local packages."
+                ui_error "$(install_profile_label "$INSTALL_PROFILE") cannot include machine-local packages."
                 return 1
             fi
         fi
