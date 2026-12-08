@@ -25,7 +25,6 @@ git
 gnome-calendar
 gnome-clocks
 grim
-hyprpicker
 jq
 kanshi
 kitty

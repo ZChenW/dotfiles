@@ -334,7 +334,7 @@
   "custom/colorpicker": {
     "tooltip": true,
     "format": "󱏜",
-    "on-click": "hyprpicker | wl-copy",
+    "on-click": "\"${XDG_CONFIG_HOME:-$HOME/.config}/waybar/scripts/pick-color.sh\"",
     "tooltip-format": "左键：提取颜色",
   },
   "custom/displays": {

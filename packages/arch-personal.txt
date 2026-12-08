@@ -40,7 +40,6 @@ grim
 gst-libav
 gst-plugins-base
 gst-plugins-good
-hyprpicker
 jq
 jujutsu
 kanshi

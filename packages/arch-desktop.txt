@@ -21,7 +21,6 @@ fcitx5-qt
 fcitx5-rime
 gnome-calendar
 gnome-clocks
-hyprpicker
 kdialog
 kdiskmark
 konsole
