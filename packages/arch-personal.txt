@@ -89,6 +89,8 @@ tree
 tree-sitter-cli
 ttf-dejavu
 ttf-jetbrains-mono-nerd
+ttf-nerd-fonts-symbols
+ttf-roboto-flex
 unzip
 uv
 vim

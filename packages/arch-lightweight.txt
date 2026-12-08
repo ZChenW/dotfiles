@@ -64,6 +64,7 @@ nautilus
 tree
 tree-sitter-cli
 ttf-material-symbols-variable
+ttf-nerd-fonts-symbols
 unzip
 uv
 vim

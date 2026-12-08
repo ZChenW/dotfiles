@@ -44,6 +44,7 @@ swappy
 ttf-dejavu
 ttf-jetbrains-mono-nerd
 ttf-material-symbols-variable
+ttf-nerd-fonts-symbols
 ttf-roboto
 ttf-roboto-flex
 ttf-roboto-mono
