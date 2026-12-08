@@ -108,7 +108,19 @@ exec /usr/bin/git "$@"
 EOF
 chmod +x "$fake_bin/git"
 
-output="$(HOME="$fake_home" PATH="$fake_bin:$PATH" "$fake_repo/install.sh" --snapshot 2>&1)"
+# The stub home holds one file per config dir and has no install record, so
+# a plain Snapshot refuses to delete the rest of the repo: --force says so.
+refused="$(HOME="$fake_home" PATH="$fake_bin:$PATH" "$fake_repo/install.sh" --snapshot 2>&1)" && {
+    echo "Snapshot without an install record unexpectedly deleted repo files" >&2
+    printf '%s\n' "$refused" >&2
+    exit 1
+}
+if [[ "$refused" != *"No install record"* || -n "$(/usr/bin/git -C "$fake_repo" status --porcelain)" ]]; then
+    echo "Expected an unrecorded Snapshot to stop before changing the repo" >&2
+    printf '%s\n' "$refused" >&2
+    exit 1
+fi
+output="$(HOME="$fake_home" PATH="$fake_bin:$PATH" "$fake_repo/install.sh" --snapshot --force 2>&1)"
 
 assert_count() {
     local needle="$1"

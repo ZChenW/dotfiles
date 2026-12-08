@@ -59,13 +59,236 @@ sync_mapping_entry() {
     stage="$(mktemp -d)" || return 1
     if python3 -B "$DOTFILES_PORTABILITY_PY" prepare "$src" \
         "$root/configs/hosts/$host/$relative" "$stage/content" "$relative"; then
-        sync_mapping_apply "$1" "$2" "$3" \
-            "$group|$stage/content|$dest|$mode|$required" || result=$?
+        # Three-way Update: leave local changes and files the dotfiles never
+        # installed exactly as they are.
+        if [[ "${SYNC_THREE_WAY:-false}" == true ]]; then
+            SYNC_EXTRA_EXCLUDES="$(sync_drift_protected "$stage/content" "$dest" "$mode" "$relative")" ||
+                result=$?
+        fi
+        if ((result == 0)); then
+            sync_mapping_apply "$1" "$2" "$3" \
+                "$group|$stage/content|$dest|$mode|$required" || result=$?
+        fi
+        SYNC_EXTRA_EXCLUDES=""
+        if ((result == 0)) && [[ "$2" != true && -n "${SYNC_RECORDS:-}" && -e "$stage/content" ]]; then
+            sync_drift_set_excludes "$dest"
+            sync_drift record --records "$SYNC_RECORDS" --rendered "$stage/content" \
+                --dest "$dest" --mode "$(sync_drift_mode "$mode")" --relative "$relative" \
+                "${SYNC_DRIFT_EXCLUDE_ARGS[@]}" || result=$?
+        fi
     else
         result=$?
     fi
     rm -rf -- "$stage"
     return "$result"
+}
+
+# --- Three-way state (scripts/drift.py) -------------------------------------
+# SYNC_THREE_WAY=true: Update rules (keep local changes, stop on conflicts).
+# SYNC_RECORDS=<file>: a real sync appends what it installed, and the caller
+# writes ${XDG_STATE_HOME:-~/.local/state}/dotfiles/applied.json at the end.
+DOTFILES_DRIFT_PY="$DOTFILES_UI_SCRIPT_DIR/drift.py"
+SYNC_EXTRA_EXCLUDES=""
+SYNC_DRIFT_EXCLUDE_ARGS=()
+SYNC_DRIFT_CONFLICTS=()
+SYNC_DRIFT_LOCAL=()
+SYNC_DRIFT_DIFFERS=()
+SYNC_DRIFT_REPO=()
+SYNC_DRIFT_UNTRACKED=0
+
+sync_drift() {
+    python3 -B "$DOTFILES_DRIFT_PY" "$@"
+}
+
+sync_drift_mode() {
+    [[ "$1" == dir ]] && printf 'dir\n' || printf 'file\n'
+}
+
+# Sets SYNC_DRIFT_EXCLUDE_ARGS for a destination: generated files are never
+# compared, captured or overwritten.
+sync_drift_set_excludes() {
+    local dest="$1" pattern
+    SYNC_DRIFT_EXCLUDE_ARGS=()
+    while IFS= read -r pattern; do
+        [[ -n "$pattern" ]] && SYNC_DRIFT_EXCLUDE_ARGS+=(--exclude "$pattern")
+    done < <(sync_runtime_excludes "$dest")
+}
+
+# Prints the paths (relative to the mapping; "." for a single file) that a
+# three-way Update must not touch: local changes and untracked files, plus
+# conflicts and unrecorded differences unless SYNC_FORCE=true.
+sync_drift_protected() {
+    local rendered="$1" dest="$2" mode="$3" relative="$4"
+    local status rel _key _host
+    sync_drift_set_excludes "$dest"
+    while IFS=$'\t' read -r status rel _key _host; do
+        case "$status" in
+            local | untracked) ;;
+            conflict | differs) [[ "${SYNC_FORCE:-false}" == true ]] && continue ;;
+            *) continue ;;
+        esac
+        printf '%s\n' "${rel:-.}"
+    done < <(sync_drift plan --rendered "$rendered" --dest "$dest" \
+        --mode "$(sync_drift_mode "$mode")" --relative "$relative" "${SYNC_DRIFT_EXCLUDE_ARGS[@]}")
+}
+
+# rsync treats * ? [ ] and \ in --exclude as patterns.
+sync_rsync_literal() {
+    # shellcheck disable=SC2001 # one class of characters, escaped in one pass
+    sed 's/[][*?\\]/\\&/g' <<<"$1"
+}
+
+# Renders one configs/ mapping into <stage>/content. Prints its repo-relative
+# path (config/waybar, home/.zshrc, ...); fails for other mappings.
+sync_render_mapping() {
+    local src="$1" stage="$2" root relative host
+    [[ "$src" == */configs/* ]] || return 1
+    root="${src%/configs/*}"
+    relative="${src#"$root/configs/"}"
+    host="$(dotfiles_hostname)" || return 1
+    [[ -e "$src" || -e "$root/configs/hosts/$host/$relative" ]] || return 1
+    python3 -B "$DOTFILES_PORTABILITY_PY" prepare "$src" \
+        "$root/configs/hosts/$host/$relative" "$stage/content" "$relative" >/dev/null || return 1
+    printf '%s\n' "$relative"
+}
+
+# Classifies every managed file of the selected groups (Update view) into
+# SYNC_DRIFT_* without changing anything. Returns 0 when Update can go on,
+# 3 when files changed on both sides, 4 when there is no record yet and some
+# live files differ from the repo.
+sync_drift_classify() {
+    local repo_root="$1"
+    shift
+    local -a selected_groups=("$@")
+    local mapping group src dest mode _required stage relative status rel key _host
+
+    SYNC_DRIFT_CONFLICTS=() SYNC_DRIFT_LOCAL=() SYNC_DRIFT_DIFFERS=() SYNC_DRIFT_REPO=()
+    SYNC_DRIFT_UNTRACKED=0
+    build_sync_mappings "$repo_root"
+    for mapping in "${SYNC_MAPPINGS[@]}"; do
+        IFS='|' read -r group src dest mode _required <<<"$mapping"
+        group_selected "$group" "${selected_groups[@]}" || continue
+        stage="$(mktemp -d)" || return 1
+        if relative="$(sync_render_mapping "$src" "$stage")"; then
+            sync_drift_set_excludes "$dest"
+            while IFS=$'\t' read -r status rel key _host; do
+                [[ "$key" == /* ]] || key=\~/"$key"
+                case "$status" in
+                    conflict) SYNC_DRIFT_CONFLICTS+=("$key") ;;
+                    local) SYNC_DRIFT_LOCAL+=("$key") ;;
+                    differs) SYNC_DRIFT_DIFFERS+=("$key") ;;
+                    apply) SYNC_DRIFT_REPO+=("$key") ;;
+                    untracked) ((++SYNC_DRIFT_UNTRACKED)) ;;
+                esac
+            done < <(sync_drift plan --rendered "$stage/content" --dest "$dest" \
+                --mode "$(sync_drift_mode "$mode")" --relative "$relative" "${SYNC_DRIFT_EXCLUDE_ARGS[@]}")
+        fi
+        rm -rf -- "$stage"
+    done
+    if ((${#SYNC_DRIFT_CONFLICTS[@]})); then
+        return 3
+    fi
+    if ((${#SYNC_DRIFT_DIFFERS[@]})); then
+        return 4
+    fi
+    return 0
+}
+
+# --status (read only): every managed file of every group against the
+# install record and the repo. With --summary, one line for Doctor.
+sync_drift_status() {
+    local repo_root="$1"
+    local summary="${2:-}"
+    local mapping group src dest mode _required stage relative status rel key host label
+    local entry _g dir file _s applied head generated=0
+    local -A counts=()
+    local -a rows=()
+
+    build_sync_mappings "$repo_root"
+    for mapping in "${SYNC_MAPPINGS[@]}"; do
+        IFS='|' read -r group src dest mode _required <<<"$mapping"
+        stage="$(mktemp -d)" || return 1
+        if relative="$(sync_render_mapping "$src" "$stage")"; then
+            sync_drift_set_excludes "$dest"
+            while IFS=$'\t' read -r status rel key host; do
+                case "$status" in
+                    in-sync) label="in sync" ;;
+                    apply) label="repo change" ;;
+                    local) label="local change" ;;
+                    conflict) label="conflict" ;;
+                    differs) label="differs (no record)" ;;
+                    *) label="untracked" ;;
+                esac
+                counts[$label]=$((${counts[$label]:-0} + 1))
+                [[ "$label" == "in sync" || "$label" == untracked ]] && continue
+                [[ "$key" == /* ]] || key=\~/"$key"
+                [[ "$host" == 1 ]] && key+=" (host fragment)"
+                rows+=("$label|$key")
+            done < <(sync_drift plan --rendered "$stage/content" --dest "$dest" \
+                --mode "$(sync_drift_mode "$mode")" --relative "$relative" "${SYNC_DRIFT_EXCLUDE_ARGS[@]}")
+        fi
+        rm -rf -- "$stage"
+    done
+    for entry in "${DOTFILES_GENERATED_FILES[@]}"; do
+        IFS='|' read -r _g dir file _s <<<"$entry"
+        [[ -e "${XDG_CONFIG_HOME:-$HOME/.config}/$dir/$file" ]] && ((++generated))
+    done
+    local recorded=true
+    applied="$(sync_drift commit)" || recorded=false
+    head="$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)"
+
+    if [[ "$summary" == --summary ]]; then
+        local line="${counts[in sync]:-0} in sync"
+        for label in "local change" "repo change" conflict "differs (no record)"; do
+            ((${counts[$label]:-0})) && line+=", ${counts[$label]} $label"
+        done
+        if [[ "$recorded" != true ]]; then
+            line+="; no install record yet"
+        elif [[ "$applied" != "$head" ]]; then
+            line+="; applied ${applied:0:7}, repo at ${head:0:7}"
+        fi
+        if ((${counts[conflict]:-0} || ${counts[differs (no record)]:-0})); then
+            ui_warn "Managed files" "$line (./install.sh --status)"
+        else
+            ui_ok "Managed files" "$line"
+        fi
+        return 0
+    fi
+
+    ui_section "Managed files"
+    local row
+    for row in "${rows[@]}"; do
+        printf '  %-20s %s\n' "${row%%|*}" "${row#*|}"
+    done
+    ((${#rows[@]})) || ui_ok "Every managed file matches the repo and the install record"
+    for label in "in sync" "local change" "repo change" conflict "differs (no record)" untracked; do
+        ((${counts[$label]:-0})) && printf '  %-20s %s\n' "$label:" "${counts[$label]}"
+    done
+    printf '  %-20s %s\n' "generated:" "$generated (follow the wallpaper; never compared)"
+    if [[ "$recorded" != true ]]; then
+        ui_note "No install record yet: the next Update lists differences and asks first."
+    else
+        ui_note "Applied commit ${applied:0:7}; repo HEAD ${head:0:7}"
+        [[ -n "$head" ]] || ui_note "(the repo is not a git checkout, so no commit was recorded)"
+    fi
+    ui_note "local change: ./install.sh --snapshot; repo change: ./install.sh --update"
+}
+
+sync_drift_report() {
+    local path
+    if ((${#SYNC_DRIFT_LOCAL[@]})); then
+        ui_warn "Local changes kept" "$(sync_count_label "${#SYNC_DRIFT_LOCAL[@]}" file files), not snapshotted yet"
+        for path in "${SYNC_DRIFT_LOCAL[@]}"; do ui_note "  local change: $path"; done
+    fi
+    if ((${#SYNC_DRIFT_CONFLICTS[@]})); then
+        ui_fail "Conflicts" "$(sync_count_label "${#SYNC_DRIFT_CONFLICTS[@]}" file files) changed both here and in the repo"
+        for path in "${SYNC_DRIFT_CONFLICTS[@]}"; do ui_note "  conflict: $path"; done
+        ui_note "Compare with: ./install.sh --status, then git diff <applied commit> -- configs/"
+    fi
+    if ((${#SYNC_DRIFT_DIFFERS[@]})); then
+        ui_warn "No install record" "$(sync_count_label "${#SYNC_DRIFT_DIFFERS[@]}" file files) differ from the repo"
+        for path in "${SYNC_DRIFT_DIFFERS[@]}"; do ui_note "  differs: $path"; done
+    fi
 }
 
 sync_mapping_apply() {
@@ -85,6 +308,13 @@ sync_mapping_apply() {
         fi
         ui_error "missing required repo config source: $src"
         return 1
+    fi
+
+    # A single file a three-way Update must keep (local change).
+    if [[ "$mode" != dir ]] && grep -qxF . <<<"$SYNC_EXTRA_EXCLUDES"; then
+        ((++SYNC_SKIPPED_COUNT))
+        verbose_log "keep     $(sync_display_path "$dest") (local change)"
+        return 0
     fi
 
     if sync_mapping_is_current "$src" "$dest" "$mode"; then
@@ -130,11 +360,12 @@ sync_mapping_apply() {
     if [[ "$mode" == dir ]]; then
         ((++SYNC_DIR_COUNT))
         mkdir -p "$dest"
-        local -a rsync_args=(-a --delete)
+        local -a rsync_args=(-a --checksum --delete)
         local runtime_file
         while IFS= read -r runtime_file; do
             rsync_args+=(--exclude="$runtime_file")
         done < <(sync_runtime_excludes "$dest")
+        sync_add_protected_excludes rsync_args
         rsync "${rsync_args[@]}" -- "$src/" "$dest/" || return 1
         verbose_log "rsync    $(sync_display_path "$dest")/"
         debug_log "rsync ${rsync_args[*]} $src/ -> $dest/"
@@ -159,6 +390,17 @@ sync_runtime_excludes() {
     return 0
 }
 
+# Adds an rsync --exclude for each path in SYNC_EXTRA_EXCLUDES to the named
+# array: excluded files are neither overwritten nor deleted.
+sync_add_protected_excludes() {
+    local -n _rsync_args="$1"
+    local protected
+    while IFS= read -r protected; do
+        [[ -n "$protected" && "$protected" != . ]] || continue
+        _rsync_args+=(--exclude="/$(sync_rsync_literal "$protected")")
+    done <<<"$SYNC_EXTRA_EXCLUDES"
+}
+
 sync_mapping_is_current() {
     local src="$1"
     local dest="$2"
@@ -168,11 +410,12 @@ sync_mapping_is_current() {
 
     if [[ "$mode" == dir ]]; then
         [[ -d "$dest" ]] || return 1
-        local -a rsync_args=(-ani --delete --omit-dir-times)
+        local -a rsync_args=(-ani --checksum --delete --omit-dir-times)
         local runtime_file
         while IFS= read -r runtime_file; do
             rsync_args+=(--exclude="$runtime_file")
         done < <(sync_runtime_excludes "$dest")
+        sync_add_protected_excludes rsync_args
         [[ -z "$(rsync "${rsync_args[@]}" -- "$src/" "$dest/")" ]]
         return
     fi
@@ -229,6 +472,7 @@ sync_create_user_dirs() {
         value="${BASH_REMATCH[1]}"
         # shellcheck disable=SC2016 # matching the literal text $HOME/
         [[ "$value" == '$HOME/'?* ]] || continue
+        # shellcheck disable=SC2016
         dir="$HOME/${value#'$HOME/'}"
         dir="${dir%/}"
         [[ -d "$dir" ]] && continue

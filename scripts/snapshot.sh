@@ -267,6 +267,96 @@ snapshot_reject_source_symlinks() {
     return 0
 }
 
+# --- Three-way Snapshot (scripts/drift.py) -----------------------------------
+# Compares each live file with the rendered repo file and with what the last
+# install put there (applied.json):
+#   live unchanged, repo changed  -> keep the repo file (never revert it)
+#   live changed, repo unchanged  -> capture live
+#   both changed                  -> conflict: stop (--force captures live)
+#   no record: refuse to delete repo files or overwrite a file whose last
+#   commit is newer than the live copy (--force captures anyway)
+SNAPSHOT_KEEP_REPO=()
+SNAPSHOT_HOST_ONLY="${SNAPSHOT_HOST_ONLY:-false}"
+DOTFILES_DRIFT_PY="$DOTFILES_UI_SCRIPT_DIR/drift.py"
+
+snapshot_drift_excludes() {
+    local dest="$1" entry _group dir file _seed exclude
+    local -n _excludes="$2"
+    _excludes=()
+    for entry in "${DOTFILES_GENERATED_FILES[@]}"; do
+        IFS='|' read -r _group dir file _seed <<<"$entry"
+        [[ "$dest" == "configs/config/$dir" ]] && _excludes+=(--exclude "/$file")
+    done
+    for exclude in "${SNAPSHOT_RSYNC_EXCLUDES[@]}"; do
+        _excludes+=(--exclude "$exclude")
+    done
+}
+
+snapshot_three_way_check() {
+    local repo_root="$1"
+    local force="${2:-false}"
+    local dry_run="${3:-false}"
+    local mapping mode src dest _required stage relative host status rel key _host
+    local -a conflicts=() refusals=() excludes=()
+
+    SNAPSHOT_KEEP_REPO=()
+    host="$(dotfiles_hostname)" || return 1
+    for mapping in "${SNAPSHOT_MAPPINGS[@]}"; do
+        IFS='|' read -r mode src dest _required <<<"$mapping"
+        # A missing live source is skipped (optional) or fails (required) in
+        # the capture itself; it never deletes repo files.
+        [[ "$dest" == configs/* && -e "$src" ]] || continue
+        relative="${dest#configs/}"
+        stage="$(mktemp -d)" || return 1
+        if [[ -e "$repo_root/$dest" || -e "$repo_root/configs/hosts/$host/$relative" ]]; then
+            if ! python3 -B "$DOTFILES_PORTABILITY_PY" prepare "$repo_root/$dest" \
+                "$repo_root/configs/hosts/$host/$relative" "$stage/content" "$relative" >/dev/null; then
+                rm -rf -- "$stage"
+                return 1
+            fi
+        fi
+        snapshot_drift_excludes "$dest" excludes
+        while IFS=$'\t' read -r status rel key _host; do
+            [[ "$key" == /* ]] || key=\~/"$key"
+            case "$status" in
+                keep-repo) SNAPSHOT_KEEP_REPO+=("$dest|$rel") ;;
+                conflict) conflicts+=("$key") ;;
+                refuse-delete) refusals+=("$key: removed here, but no record says the dotfiles installed it") ;;
+                refuse-older) refusals+=("$key: the repo version was committed after this copy last changed") ;;
+            esac
+        done < <(python3 -B "$DOTFILES_DRIFT_PY" snapshot-plan --rendered "$stage/content" \
+            --dest "$src" --mode "$([[ "$mode" == dir ]] && echo dir || echo file)" \
+            --relative "$relative" --repo-root "$repo_root" --repo-path "$dest" "${excludes[@]}")
+        rm -rf -- "$stage"
+    done
+
+    if ((${#SNAPSHOT_KEEP_REPO[@]})); then
+        ui_ok "Newer in the repo" "$((${#SNAPSHOT_KEEP_REPO[@]})) files kept (unchanged here since the last install)"
+    fi
+    local item
+    for item in "${conflicts[@]}"; do ui_note "  conflict: $item"; done
+    for item in "${refusals[@]}"; do ui_note "  refused: $item"; done
+    if ((${#conflicts[@]} + ${#refusals[@]} == 0)); then
+        return 0
+    fi
+    if [[ "$force" == true ]]; then
+        ui_warn "Snapshot" "--force: capturing the live files listed above anyway"
+        return 0
+    fi
+    if ((${#conflicts[@]})); then
+        ui_fail "Conflicts" "$((${#conflicts[@]})) files changed both here and in the repo since the last install"
+    fi
+    if ((${#refusals[@]})); then
+        ui_fail "No install record" "Snapshot would delete or revert $((${#refusals[@]})) repo files"
+        ui_note "Run ./install.sh --update first (it records this machine), or use --snapshot --force."
+    fi
+    if [[ "$dry_run" == true ]]; then
+        ui_note "Snapshot would stop here."
+        return 0
+    fi
+    return 1
+}
+
 snapshot_capture_configs() {
     local repo_root="$1"
     local dry_run="$2"
@@ -337,9 +427,26 @@ snapshot_capture_mapping() (
         fi
 
         python3 -B "$DOTFILES_PORTABILITY_PY" capture "$repo_root" "${dest#configs/}" "$target" "$host"
+        # --host-only: the host fragments are written above; leave shared files.
+        [[ "$SNAPSHOT_HOST_ONLY" == true ]] && exit 0
+        # Files the repo changed since the last install, unchanged here.
+        local keep rel
+        for keep in "${SNAPSHOT_KEEP_REPO[@]}"; do
+            [[ "${keep%%|*}" == "$dest" ]] || continue
+            rel="${keep#*|}"
+            if [[ "$mode" != dir ]]; then
+                [[ -f "$repo_root/$dest" ]] || exit 0
+                cp -p -- "$repo_root/$dest" "$target"
+            elif [[ -f "$repo_root/$dest/$rel" ]]; then
+                mkdir -p "$(dirname "$target/$rel")"
+                cp -p -- "$repo_root/$dest/$rel" "$target/$rel"
+            else
+                rm -f -- "${target:?}/$rel"
+            fi
+        done
         if [[ "$mode" == dir ]]; then
             mkdir -p "$repo_root/$dest"
-            rsync -a --delete -- "$target/" "$repo_root/$dest/"
+            rsync -a --checksum --delete -- "$target/" "$repo_root/$dest/"
         else
             install -Dm644 -- "$target" "$repo_root/$dest"
         fi
@@ -405,6 +512,7 @@ snapshot_normalize_captured_files() {
     normalize_paths+=("$repo_root/configs/hosts/$(dotfiles_hostname)")
 
     for mapping in "${SNAPSHOT_MAPPINGS[@]}"; do
+        [[ "$SNAPSHOT_HOST_ONLY" == true ]] && break
         IFS='|' read -r _mode _src dest _required <<<"$mapping"
         normalize_paths+=("$repo_root/$dest")
     done

@@ -13,8 +13,11 @@ DOTFILES_BACKUP_BASE="${DOTFILES_BACKUP_BASE:-$HOME/.dotfiles-backups}"
 uninstall_list_extra_managed_paths() {
     local state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles"
 
-    # State files left by the retired Waybar/QuickShell switcher.
+    # The install record: once the files are gone it would make the next
+    # Update treat them as deleted on purpose. Also the state files left by
+    # the retired Waybar/QuickShell switcher.
     printf '%s\n' \
+        "$state_dir/applied.json" \
         "$state_dir/desktop-shell-profile" \
         "$state_dir/desktop-shell" \
         "$state_dir/quickshell-install-ref" \

@@ -39,6 +39,12 @@ UPDATE=false
 UPDATE_WITH_PACKAGES=false
 UPDATE_NO_SNAPSHOT_PROMPT=false
 DOCTOR=false
+STATUS=false
+FORCE=false
+SNAPSHOT_HOST_ONLY=false
+# Set by Update for the install it runs: three-way rules (scripts/drift.py).
+THREE_WAY="${DOTFILES_THREE_WAY:-false}"
+[[ "$THREE_WAY" == 1 ]] && THREE_WAY=true
 UNINSTALL=false
 UNINSTALL_MODE="safe"
 VERBOSE=0
@@ -102,10 +108,17 @@ Options:
   --install-profile PROFILE
                      Installation profile: standard, lightweight or personal
   --snapshot         Refresh package manifests and managed configs from this machine
+  --host-only        With --snapshot: capture only this host's fragments
+                     (configs/hosts/<hostname>/), for a new machine
   --no-commit        With --snapshot: update files only, do not ask to commit
   --commit           With --snapshot: commit after checks, do not push
   --push             With --snapshot: ask, then commit and push
-  --update           Pull repo updates, then apply configs
+  --update           Pull repo updates, then apply configs (keeps local
+                     changes, stops on files changed on both sides)
+  --force            With --update or --snapshot: overwrite conflicts after
+                     backing up (Update) or capture them anyway (Snapshot)
+  --status           Show which managed files are in sync, changed here,
+                     changed in the repo, or both
   --with-packages    Deprecated update compatibility flag (packages are automatic)
   --no-snapshot-prompt  Deprecated compatibility flag (Update never snapshots)
   --doctor           Run diagnostics without changing configs
@@ -188,6 +201,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --doctor)
             DOCTOR=true
+            ;;
+        --status)
+            STATUS=true
+            ;;
+        --force)
+            FORCE=true
+            ;;
+        --host-only)
+            SNAPSHOT_HOST_ONLY=true
             ;;
         --uninstall)
             UNINSTALL=true
@@ -272,6 +294,14 @@ is_tty() {
 }
 
 validate_snapshot_flags() {
+    if [[ "$SNAPSHOT_HOST_ONLY" == true && "$SNAPSHOT" != true ]]; then
+        echo "Error: --host-only requires --snapshot." >&2
+        exit 1
+    fi
+    if [[ "$FORCE" == true && "$SNAPSHOT" != true && "$UPDATE" != true && "$THREE_WAY" != true ]]; then
+        echo "Error: --force requires --update or --snapshot." >&2
+        exit 1
+    fi
     if [[ "$SNAPSHOT" != true ]]; then
         if [[ "$SNAPSHOT_NO_COMMIT" == true || "$SNAPSHOT_COMMIT" == true || "$SNAPSHOT_PUSH" == true ]]; then
             echo "Error: --no-commit, --commit, and --push require --snapshot." >&2
@@ -315,10 +345,11 @@ validate_lifecycle_flags() {
     [[ "$UPDATE" == true ]] && ((++mode_count))
     [[ "$EXPORT_PACKAGES" == true ]] && ((++mode_count))
     [[ "$DOCTOR" == true ]] && ((++mode_count))
+    [[ "$STATUS" == true ]] && ((++mode_count))
     [[ "$UNINSTALL" == true ]] && ((++mode_count))
 
     if ((mode_count > 1)); then
-        echo "Error: --snapshot, --update, --export-packages, --doctor, and --uninstall are mutually exclusive." >&2
+        echo "Error: --snapshot, --update, --export-packages, --doctor, --status, and --uninstall are mutually exclusive." >&2
         exit 1
     fi
 
@@ -885,6 +916,15 @@ run_snapshot_workflow() {
     snapshot_prepare_repo "$REPO_ROOT" "$DRY_RUN" || return 1
 
     ui_stage 1 5 "Snapshot"
+    if [[ "$SNAPSHOT_HOST_ONLY" == true ]]; then
+        ui_ok "Scope" "host fragments only: configs/hosts/$(dotfiles_hostname)/"
+    elif ! snapshot_three_way_check "$REPO_ROOT" "$FORCE" "$DRY_RUN"; then
+        FAILURE_REPORTED=true
+        ui_result_box "Snapshot stopped" \
+            "fail:Nothing in the repo was changed" \
+            "warn:See the files listed above"
+        return 1
+    fi
     snapshot_managed_configs
     normalize_captured_text_files
     ui_ok "Text files normalized"
@@ -892,7 +932,11 @@ run_snapshot_workflow() {
     ui_ok "Safety check passed"
 
     ui_stage 2 5 "Package manifests"
-    export_package_manifests
+    if [[ "$SNAPSHOT_HOST_ONLY" == true ]]; then
+        ui_ok "Package manifests" "unchanged (--host-only)"
+    else
+        export_package_manifests
+    fi
 
     ui_stage 3 5 "Package plan"
     plan_packages
@@ -946,6 +990,12 @@ run_snapshot_workflow() {
     fi
 }
 
+run_status_workflow() {
+    # shellcheck source=scripts/sync-configs.sh
+    source "$REPO_ROOT/scripts/sync-configs.sh"
+    sync_drift_status "$REPO_ROOT"
+}
+
 run_doctor_workflow() {
     MODE_LABEL="doctor"
     init_log_once
@@ -972,6 +1022,65 @@ run_uninstall_workflow() {
     # shellcheck source=scripts/uninstall.sh
     source "$REPO_ROOT/scripts/uninstall.sh"
     run_uninstall "$REPO_ROOT" "$UNINSTALL_MODE" "$DRY_RUN" "$ASSUME_YES"
+}
+
+# Update's three-way check runs before anything changes: conflicts stop it
+# (unless --force), and without an install record it does not guess.
+three_way_gate() {
+    local status=0
+    sync_drift_classify "$REPO_ROOT" "${SELECTED_GROUPS[@]}" || status=$?
+    sync_drift_report
+    case "$status" in
+        0) return 0 ;;
+        3)
+            if [[ "$FORCE" == true ]]; then
+                ui_warn "Conflicts" "--force: the repo versions replace them (backups kept)"
+                return 0
+            fi
+            if [[ "$DRY_RUN" == true ]]; then
+                ui_note "Update would stop here. Snapshot or revert the conflicting files first."
+                return 0
+            fi
+            report_install_failure "Files changed both here and in the repo; nothing was changed"
+            ui_note "Snapshot the local versions, undo them, or rerun with --force (backups are kept)."
+            return 1
+            ;;
+        4)
+            if [[ "$FORCE" == true ]]; then
+                return 0
+            fi
+            if [[ "$DRY_RUN" == true ]]; then
+                ui_note "Update would ask before replacing these files."
+                return 0
+            fi
+            ui_note "This machine has no record of what the dotfiles installed (first Update"
+            ui_note "since records were added), so local edits and repo changes look alike."
+            if [[ "${DOTFILES_UPDATE_CONFIRM:-}" == 1 ]] && is_tty &&
+                prompt_yes_no "Replace the files above with the repo versions (backups kept)?" n; then
+                return 0
+            fi
+            report_install_failure "No install record; files that differ from the repo were left alone"
+            ui_note "Review them, then rerun ./install.sh --update --force (backups are kept)."
+            return 1
+            ;;
+        *) return "$status" ;;
+    esac
+}
+
+# Writes ${XDG_STATE_HOME:-~/.local/state}/dotfiles/applied.json: what this
+# install put in place, the base for the next Update, Snapshot and --status.
+record_applied_state() {
+    [[ -n "${SYNC_RECORDS:-}" && -f "$SYNC_RECORDS" ]] || return 0
+    local commit host
+    commit="$(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null || true)"
+    host="$(dotfiles_hostname)" || host=""
+    if python3 -B "$REPO_ROOT/scripts/drift.py" write --records "$SYNC_RECORDS" \
+        --commit "$commit" --profile "$INSTALL_PROFILE" --host "$host"; then
+        verbose_log "record   applied state for ${commit:0:7}"
+    else
+        ui_warn "Install record" "could not be written; the next Update will ask before replacing files"
+    fi
+    rm -f -- "$SYNC_RECORDS"
 }
 
 report_install_failure() {
@@ -1094,6 +1203,14 @@ run_install_workflow() {
     else
         ui_stage 2 3 "Synchronizing configurations"
     fi
+    if [[ "$THREE_WAY" == true ]]; then
+        SYNC_THREE_WAY=true
+        SYNC_FORCE="$FORCE"
+        three_way_gate || return 1
+    fi
+    if [[ "$DRY_RUN" != true ]]; then
+        SYNC_RECORDS="$(mktemp)"
+    fi
     if ! sync_configs "$REPO_ROOT" "$BACKUP_ROOT" "$DRY_RUN" "${SELECTED_GROUPS[@]}"; then
         report_install_failure "Configuration synchronization failed"
         return 1
@@ -1119,6 +1236,7 @@ run_install_workflow() {
             "ok:Rollback path planned"
     else
         save_install_profile "$INSTALL_PROFILE"
+        record_applied_state
         ui_result_box "Installation complete" \
             "ok:Installation profile: $(install_profile_label "$INSTALL_PROFILE")" \
             "ok:Configurations verified" \
@@ -1145,6 +1263,8 @@ main() {
 
     if [[ "$DOCTOR" == true ]]; then
         run_doctor_workflow
+    elif [[ "$STATUS" == true ]]; then
+        run_status_workflow
     elif [[ "$UNINSTALL" == true ]]; then
         run_uninstall_workflow
     elif [[ "$SNAPSHOT" == true ]]; then
