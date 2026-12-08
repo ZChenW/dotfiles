@@ -351,6 +351,7 @@ expect_contains "$out" "ARCH_INSTALL_WIFI_COUNTRY=USA is not valid"
 
 echo "==> test 15: first boot keeps its hook in the managed .zprofile"
 out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no)"
+# shellcheck disable=SC2016 # the literal zsh text
 expect_contains "$out" '-o interactive && $TTY == /dev/tty1'
 expect_absent "$out" "sed -i '/dotfiles-first-boot/d'"
 

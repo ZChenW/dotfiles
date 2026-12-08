@@ -63,6 +63,7 @@ cmp "$HOME/.zprofile" "$REPO_ROOT/configs/home/.zprofile"
 found="$(env -i HOME="$HOME" PATH=/usr/bin:/bin SHELL=/bin/zsh zsh -lc 'command -v kitty-mode')"
 [[ "$found" == "$HOME/.local/bin/kitty-mode" ]] || { echo "login PATH misses ~/.local/bin: $found" >&2; exit 1; }
 # A non-interactive login shell must never start the first-boot installer.
+# shellcheck disable=SC2016 # expands when the hook runs
 printf '#!/bin/sh\ntouch "$HOME/first-boot-ran"\n' >"$HOME/.dotfiles-first-boot"
 chmod +x "$HOME/.dotfiles-first-boot"
 env -i HOME="$HOME" PATH=/usr/bin:/bin zsh -lc true

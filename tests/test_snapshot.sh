@@ -198,11 +198,11 @@ done
 # shellcheck source=scripts/sync-configs.sh
 source "$REPO_ROOT/scripts/sync-configs.sh"
 for dir in kitty cava fcitx5; do
-    excludes="$(sync_runtime_excludes "$HOME/.config/$dir")"
+    runtime_excludes="$(sync_runtime_excludes "$HOME/.config/$dir")"
     case $dir in
-        kitty) [[ "$excludes" == */matugen.conf* ]] ;;
-        cava) [[ "$excludes" == */config* ]] ;;
-        fcitx5) [[ "$excludes" == */conf/cached_layouts* ]] ;;
+        kitty) [[ "$runtime_excludes" == */matugen.conf* ]] ;;
+        cava) [[ "$runtime_excludes" == */config* ]] ;;
+        fcitx5) [[ "$runtime_excludes" == */conf/cached_layouts* ]] ;;
     esac || { echo "Update would overwrite the generated file in $dir" >&2; exit 1; }
 done
 # fcitx5 rewrites its files with a trailing blank line; keep it, or every
