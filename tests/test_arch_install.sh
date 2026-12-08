@@ -229,7 +229,7 @@ out="$(dry_run ARCH_INSTALL_DISK=/dev/nvme7n1 ARCH_INSTALL_ENCRYPT=yes ARCH_INST
 expect_contains "$out" "cryptsetup luksFormat --type luks2 --batch-mode --key-file=- /dev/nvme7n1p2 <<< [hidden]"
 expect_contains "$out" "mkfs.btrfs -f -L arch /dev/mapper/cryptroot"
 expect_contains "$out" "block sd-encrypt filesystems"
-expect_contains "$out" "rd.luks.name=UUID-OF-nvme7n1p2=cryptroot"
+expect_contains "$out" 'rd.luks.name=UUID-OF-nvme7n1p2=cryptroot\ rd.luks.options=timeout=0\ rootflags=x-systemd.device-timeout=0'
 expect_contains "$out" "chpasswd <<< [hidden]"
 expect_absent "$out" "login secret"
 expect_absent "$out" "disk secret"
@@ -324,5 +324,34 @@ expect_absent "$out" "login secret"
 out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no \
     ARCH_INSTALL_AUTHORIZED_KEYS="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOne one@host")"
 expect_contains "$out" "SSH:       key login for tester (1 key); passwords off"
+
+echo "==> test 14: audio, Wi-Fi region, lid and sleep policy, boot menu"
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no)"
+# PipeWire wants RealtimeKit; the kernel wants a regulatory database.
+expect_contains "$out" " rtkit "
+expect_contains "$out" " wireless-regdb "
+expect_contains "$out" 's/\^#WIRELESS_REGDOM=\"US\"/WIRELESS_REGDOM=\"US\"/'
+expect_contains "$out" "+ write /mnt/etc/systemd/logind.conf.d/10-lid.conf (mode 644)"
+expect_contains "$out" "    | HandleLidSwitch=hibernate"
+expect_contains "$out" "    | HandleLidSwitchExternalPower=hibernate"
+expect_contains "$out" "+ write /mnt/etc/systemd/sleep.conf.d/10-no-suspend.conf (mode 644)"
+expect_contains "$out" "    | AllowSuspend=no"
+expect_contains "$out" "    | AllowSuspendThenHibernate=no"
+expect_contains "$out" "    | AllowHybridSleep=no"
+expect_contains "$out" "GRUB_DISABLE_BOOTNEXT=true"
+# Unencrypted: nothing to wait for, so no LUKS timeout options.
+expect_absent "$out" "rd.luks.options"
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no ARCH_INSTALL_WIFI_COUNTRY=de)"
+expect_contains "$out" 's/\^#WIRELESS_REGDOM=\"DE\"/WIRELESS_REGDOM=\"DE\"/'
+if out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no ARCH_INSTALL_WIFI_COUNTRY=USA)"; then
+    echo "a three-letter Wi-Fi country must be rejected" >&2
+    exit 1
+fi
+expect_contains "$out" "ARCH_INSTALL_WIFI_COUNTRY=USA is not valid"
+
+echo "==> test 15: first boot keeps its hook in the managed .zprofile"
+out="$(dry_run ARCH_INSTALL_DISK=/dev/sdz ARCH_INSTALL_ENCRYPT=no)"
+expect_contains "$out" '-o interactive && $TTY == /dev/tty1'
+expect_absent "$out" "sed -i '/dotfiles-first-boot/d'"
 
 echo "All arch-install tests passed."

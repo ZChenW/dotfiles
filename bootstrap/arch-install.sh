@@ -37,7 +37,8 @@ BASE_PACKAGES=(
     btrfs-progs dosfstools grub efibootmgr os-prober fuse3
     grub-btrfs inotify-tools snapper snap-pac btrfs-assistant pacman-contrib
     networkmanager bluez sudo git openssh rsync zsh vim python
-    pipewire pipewire-alsa pipewire-pulse wireplumber sof-firmware alsa-firmware
+    pipewire pipewire-alsa pipewire-pulse wireplumber sof-firmware alsa-firmware rtkit
+    wireless-regdb
     greetd greetd-tuigreet
     mesa lib32-mesa
 )
@@ -247,6 +248,7 @@ valid_timezone() { [[ -f /usr/share/zoneinfo/$1 ]]; }
 valid_profile() { [[ $1 == standard || $1 == lightweight || $1 == personal ]]; }
 valid_yes_no() { [[ $1 == yes || $1 == no ]]; }
 valid_number() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
+valid_country() { [[ $1 =~ ^[A-Z]{2}$ ]]; }
 valid_home() { [[ $1 == /* && $1 != / && $1 != *$'\n'* && $1 != *'|'* ]]; }
 
 # valid_authorized_keys VALUE: one or more OpenSSH public key lines, blank
@@ -331,6 +333,11 @@ ask_questions() {
     # Swap as large as RAM so hibernate always fits.
     ARCH_INSTALL_SWAP_GIB=${ARCH_INSTALL_SWAP_GIB:-$(ram_gib)}
     valid_number "$ARCH_INSTALL_SWAP_GIB" || die "ARCH_INSTALL_SWAP_GIB=$ARCH_INSTALL_SWAP_GIB is not valid"
+    # Wi-Fi regulatory region (ISO 3166 alpha-2). Never asked for.
+    ARCH_INSTALL_WIFI_COUNTRY=${ARCH_INSTALL_WIFI_COUNTRY:-US}
+    valid_country "${ARCH_INSTALL_WIFI_COUNTRY^^}" ||
+        die "ARCH_INSTALL_WIFI_COUNTRY=$ARCH_INSTALL_WIFI_COUNTRY is not valid (two letters, e.g. US)"
+    ARCH_INSTALL_WIFI_COUNTRY=${ARCH_INSTALL_WIFI_COUNTRY^^}
     # Never asked for: only a remote installer passes it. The value is not
     # echoed, since a mistake could be a private key.
     if [[ -n ${ARCH_INSTALL_AUTHORIZED_KEYS:-} ]]; then
@@ -357,6 +364,7 @@ show_plan_and_confirm() {
   Time zone: $ARCH_INSTALL_TIMEZONE
   Hardware:  ${UCODE:-no microcode} ${GPU_PACKAGES:-(no GPU driver detected; mesa only)}
   Boot:      GRUB, with Windows or other systems found by os-prober
+  Power:     the lid and idle hibernate; suspend is off. Wi-Fi region $ARCH_INSTALL_WIFI_COUNTRY
   Then:      first login on tty1 runs ./install.sh --install-profile $ARCH_INSTALL_PROFILE --yes
 EOF
     if [[ -n ${ARCH_INSTALL_AUTHORIZED_KEYS:-} ]]; then
@@ -473,6 +481,24 @@ configure_system() {
 blacklist iTCO_wdt
 blacklist sp5100_tco
 EOF
+    # Sleep means hibernate: IdleFlow and the power menu hibernate, and so
+    # does the lid. Suspend is off, because an NVIDIA laptop on s2idle may
+    # never wake (docs/INSTALL.md); remove this file once a machine passes.
+    write_file /etc/systemd/logind.conf.d/10-lid.conf 644 <<'EOF'
+[Login]
+HandleLidSwitch=hibernate
+HandleLidSwitchExternalPower=hibernate
+EOF
+    write_file /etc/systemd/sleep.conf.d/10-no-suspend.conf 644 <<'EOF'
+[Sleep]
+AllowSuspend=no
+AllowSuspendThenHibernate=no
+AllowHybridSleep=no
+EOF
+    # Without a region the kernel stays on the world domain (fewer channels,
+    # lower power).
+    run sed -i "s/^#WIRELESS_REGDOM=\"$ARCH_INSTALL_WIFI_COUNTRY\"/WIRELESS_REGDOM=\"$ARCH_INSTALL_WIFI_COUNTRY\"/" \
+        "$TARGET/etc/conf.d/wireless-regdom"
     if [[ $ARCH_INSTALL_ENCRYPT == yes ]]; then
         write_file /etc/mkinitcpio.conf.d/10-encrypt.conf 644 <<'EOF'
 HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)
@@ -552,14 +578,16 @@ fi
 sudo grub-mkconfig -o /boot/grub/grub.cfg
 sudo systemctl enable greetd.service
 rm -f "$HOME/.dotfiles-first-boot"
-sed -i '/dotfiles-first-boot/d' "$HOME/.zprofile"
 read -rp "Done. Press Enter to reboot into the login screen. " _
 sudo systemctl reboot
 EOF
     } | write_file "$home/.dotfiles-first-boot" 755
-    # Any zsh startup file also skips zsh's new-user wizard.
+    # Any zsh startup file also skips zsh's new-user wizard. install.sh
+    # replaces this with the managed ~/.zprofile, which keeps the same hook.
     write_file "$home/.zprofile" 644 <<'EOF'
-[[ $TTY == /dev/tty1 && -x ~/.dotfiles-first-boot ]] && ~/.dotfiles-first-boot
+if [[ -o interactive && $TTY == /dev/tty1 && -x "$HOME/.dotfiles-first-boot" ]]; then
+  "$HOME/.dotfiles-first-boot"
+fi
 EOF
 }
 
@@ -567,13 +595,18 @@ install_bootloader() {
     local cmdline="${ARCH_INSTALL_KERNEL_ARGS:-}"
     say "Installing GRUB"
     if [[ $ARCH_INSTALL_ENCRYPT == yes ]]; then
-        cmdline="rd.luks.name=$(uuid_of "$ROOT_PART")=$MAPPER${cmdline:+ $cmdline}"
+        # No timeouts: the passphrase prompt would otherwise drop to an
+        # emergency shell (root is locked) after 90 s without an answer.
+        cmdline="rd.luks.name=$(uuid_of "$ROOT_PART")=$MAPPER rd.luks.options=timeout=0 rootflags=x-systemd.device-timeout=0${cmdline:+ $cmdline}"
     fi
     run sed -i -E \
         -e 's/^#?GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/' \
         -e 's/^GRUB_CMDLINE_LINUX_DEFAULT=.*/GRUB_CMDLINE_LINUX_DEFAULT="loglevel=3 quiet nowatchdog"/' \
         -e "s|^GRUB_CMDLINE_LINUX=.*|GRUB_CMDLINE_LINUX=\"$cmdline\"|" \
         "$TARGET/etc/default/grub"
+    # GRUB 2.16 lists every firmware boot option; the firmware menu (F12)
+    # already does that.
+    run_sh "grep -q '^#*GRUB_DISABLE_BOOTNEXT=' $TARGET/etc/default/grub && sed -i -E 's/^#*GRUB_DISABLE_BOOTNEXT=.*/GRUB_DISABLE_BOOTNEXT=true/' $TARGET/etc/default/grub || printf 'GRUB_DISABLE_BOOTNEXT=true\\n' >>$TARGET/etc/default/grub"
     in_target grub-install --target=x86_64-efi --efi-directory=/boot --bootloader-id=GRUB
     # Fallback path for firmware that forgets the boot entry.
     in_target grub-install --target=x86_64-efi --efi-directory=/boot --removable

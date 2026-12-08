@@ -74,14 +74,15 @@ What it installs:
 | Part | Choice |
 |------|--------|
 | Partitions | 1 GiB EFI partition at `/boot`, the rest btrfs |
-| Encryption | LUKS2 on the btrfs partition unless you answer `no`; the password is asked at every boot |
+| Encryption | LUKS2 on the btrfs partition unless you answer `no`; the password is asked at every boot, with no time limit (`rd.luks.options=timeout=0 rootflags=x-systemd.device-timeout=0`; otherwise an unanswered prompt drops to an emergency shell after 90 s, and root is locked) |
 | Subvolumes | `@` `/`, `@home`, `@snapshots` `/.snapshots`, `@log`, `@pkg` (pacman cache), `@swap` |
 | Swap | A swap file as large as RAM in `@swap`, so hibernate fits |
-| Boot | GRUB, plus the removable fallback path; `grub-btrfs` lists snapshots in the menu |
+| Boot | GRUB, plus the removable fallback path; `grub-btrfs` lists snapshots in the menu; `GRUB_DISABLE_BOOTNEXT=true` keeps GRUB 2.16 from listing every firmware boot option |
 | Snapshots | snapper `root` config, timeline timers, `snap-pac`, and a "fresh install" snapshot |
 | Packages | `paccache.timer` keeps the last three versions in `@pkg` |
 | Hardware | `intel-ucode` or `amd-ucode`; `nvidia-open`, `vulkan-radeon` or `vulkan-intel` from `lspci`; `nvidia-prime` for hybrid graphics |
-| System | NetworkManager, bluez, PipeWire, greetd with tuigreet (unlocking gnome-keyring at login), multilib enabled, `en_US` and `zh_CN` locales; the `iTCO_wdt` and `sp5100_tco` watchdog drivers are blacklisted, since `nowatchdog` alone does not stop them |
+| System | NetworkManager, bluez, PipeWire with `rtkit` (realtime audio), greetd with tuigreet (unlocking gnome-keyring at login), multilib enabled, `en_US` and `zh_CN` locales; the `iTCO_wdt` and `sp5100_tco` watchdog drivers are blacklisted, since `nowatchdog` alone does not stop them; `wireless-regdb` with the Wi-Fi region set |
+| Sleep | Closing the lid hibernates (`/etc/systemd/logind.conf.d/10-lid.conf`) and suspend is off (`/etc/systemd/sleep.conf.d/10-no-suspend.conf`); see "Suspend is not used" below |
 | User | In `wheel` with sudo, login shell zsh; root is locked |
 
 It owns what `packages/arch-machine-local.txt` lists, so a new machine does
@@ -107,7 +108,8 @@ Every question can be answered in advance with an environment variable:
 `ARCH_INSTALL_PASSWORD`, `ARCH_INSTALL_ENCRYPT` (`yes`/`no`),
 `ARCH_INSTALL_LUKS_PASSWORD`, `ARCH_INSTALL_TIMEZONE`, `ARCH_INSTALL_PROFILE`,
 `ARCH_INSTALL_SWAP_GIB` and `ARCH_INSTALL_REBOOT`. `ARCH_INSTALL_KERNEL_ARGS`
-adds kernel parameters. Erasing still needs `ARCH_INSTALL_CONFIRM=<disk>`.
+adds kernel parameters. `ARCH_INSTALL_WIFI_COUNTRY` (never asked; two
+letters, default `US`) sets the Wi-Fi regulatory region. Erasing still needs `ARCH_INSTALL_CONFIRM=<disk>`.
 There is no default user name. `ARCH_INSTALL_HOME` optionally chooses an
 absolute home directory (default `/home/<user>`). The existing time-zone prompt
 is a user choice. Existing users can run `install.sh` from any home directory.
@@ -267,11 +269,13 @@ Two pieces are installed separately and only referenced here:
 - **IdleFlow** owns idle timeouts, locking and the idle hibernate. niri, Waybar
   and the power menu lock through `idlectl lock`; nothing else may run its own
   idle timers or locker. The lock screen is `swaylock-effects`.
-- **Suspend is not used.** This laptop only has suspend-to-idle, and it does
-  not resume while the NVIDIA GPU drives the displays. The power menu has no
-  suspend button, IdleFlow hibernates instead, and
-  `/etc/systemd/sleep.conf.d/10-no-suspend.conf` (not managed here) turns the
-  suspend verbs off system-wide.
+- **Suspend is not used.** CHAKEW only has suspend-to-idle, and it does not
+  resume while the NVIDIA GPU drives the displays; P16 is also s2idle-only and
+  untested. The power menu has no suspend button, IdleFlow hibernates instead,
+  `bootstrap/arch-install.sh` writes `/etc/systemd/sleep.conf.d/10-no-suspend.conf`
+  (suspend verbs off system-wide) and `/etc/systemd/logind.conf.d/10-lid.conf`
+  (the lid hibernates). On an existing machine, copy those two files by hand.
+  Delete `10-no-suspend.conf` on a machine whose suspend has been tested.
 - **waywallen** draws the wallpaper. `waywallen-theme-sync` follows it.
 
 ## Config Groups
@@ -312,13 +316,22 @@ Secrets still belong in `~/.zshrc.local`, never in a host overlay.
 
 | Group | Restored paths |
 |-------|----------------|
-| `shell` | `~/.zshrc`, `~/.zshrc.local` |
+| `shell` | `~/.zshrc`, `~/.zprofile`, `~/.zshrc.local` |
 | `desktop` | `~/.config/niri`, Waybar, wlogout, `waywallen-theme`, the `waywallen-theme-sync` user service, the IdleFlow policy, fcitx5, mako, environment.d, qt5ct, qt6ct |
 | `terminal` | `~/.config/kitty`, fastfetch, cava |
 | `apps` | mimeapps.list, user-dirs.dirs, git/ignore |
 | `editors` | Code/Cursor `settings.json`, `keybindings.json`, optional `snippets/` |
 | `local-bin` | `toggle-wlsunset`, `power-menu`, `kitty-mode` (what `Mod+T` opens), `waywallen-theme-sync` |
 | `media` | `~/Pictures/wallpapers` |
+
+`~/.zprofile` puts `~/.local/bin` and `~/.npm-global/bin` on the login-shell
+PATH. That matters for the desktop: tuigreet starts `niri-session`, which
+re-runs itself as a login shell and imports that environment into the systemd
+user session, replacing `environment.d`. Without it niri and Waybar cannot
+start `kitty-mode`, `idlectl`, `waywallen` and the other user tools. It also
+holds the bootstrap's first-boot hook (interactive tty1 logins only). Put
+machine-local login settings, such as an extra PATH entry, in
+`~/.zprofile.local`; Doctor warns when `zsh -lc 'command -v kitty-mode'` fails.
 
 `~/.zshrc.local` is handled only when the `shell` group is selected:
 
