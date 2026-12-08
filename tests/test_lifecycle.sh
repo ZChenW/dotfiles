@@ -70,6 +70,11 @@ assert_contains "$doctor_output" "Preflight"
 assert_contains "$doctor_output" "Tool"
 assert_contains "$doctor_output" "Desktop tool"
 assert_contains "$doctor_output" "waybar"
+assert_contains "$doctor_output" "External tool"
+assert_contains "$doctor_output" "idled"
+# One line of the three-way --status view; this home has no install record.
+assert_contains "$doctor_output" "Managed files"
+assert_contains "$doctor_output" "no install record yet"
 if [[ "$doctor_output" == *quickshell* ]]; then
     echo "Doctor must not look for QuickShell any more" >&2
     printf '%s\n' "$doctor_output" >&2

@@ -149,6 +149,77 @@ doctor_check_runtime_deps() {
     done
 }
 
+# Tools the desktop needs that no package provides; docs/INSTALL.md
+# ("External tools") has the install steps.
+DOCTOR_EXTERNALS=(
+    "idled|IdleFlow (idle, lock, hibernate): git clone https://github.com/ZChenW/IdleFlow && cd IdleFlow && ./install.sh"
+    "idlectl|IdleFlow: installed with idled"
+    "waywallen|wallpaper daemon: AppImage from https://github.com/waywallen/waywallen/releases"
+    "herdr|terminal mode behind Mod+T: https://herdr.dev"
+    "clauth|Claude account switcher: https://github.com/uwuclxdy/clauth"
+)
+
+# Prints the given names the login shell cannot find. niri-session imports
+# that shell's environment, so this is the PATH niri and Waybar run with.
+doctor_login_missing() {
+    if ! command -v zsh >/dev/null 2>&1; then
+        local name
+        for name in "$@"; do
+            command -v -- "$name" >/dev/null 2>&1 || printf '%s\n' "$name"
+        done
+        return 0
+    fi
+    # shellcheck disable=SC2016 # expanded by zsh
+    zsh -lc 'for c in "$@"; do command -v -- "$c" >/dev/null 2>&1 || print -r -- "$c"; done' \
+        zsh "$@" </dev/null 2>/dev/null || true
+}
+
+doctor_check_desktop_commands() {
+    local repo_root="$1"
+    local kind cmd source missing=0
+    local -a names=()
+    local -A where=()
+
+    while IFS=$'\t' read -r kind cmd source; do
+        case "$kind" in
+            missing)
+                doctor_warn "Desktop command" "${cmd/#$HOME/\~} missing or not executable ($source)"
+                ;;
+            name)
+                [[ -n "${where[$cmd]:-}" ]] || names+=("$cmd")
+                where[$cmd]="$source"
+                ;;
+        esac
+    done < <(python3 -B "$repo_root/scripts/desktop_commands.py" 2>/dev/null || true)
+
+    while IFS= read -r cmd; do
+        [[ -n "$cmd" ]] || continue
+        doctor_warn "Desktop command" "$cmd not on the login PATH (started by ${where[$cmd]:-the desktop})"
+        ((++missing))
+    done < <(((${#names[@]})) && doctor_login_missing "${names[@]}")
+    if ((${#names[@]} && missing == 0)); then
+        doctor_ok "Desktop commands" "all ${#names[@]} commands niri and Waybar start are on the login PATH"
+    fi
+}
+
+doctor_check_externals() {
+    local entry name hint
+    local -a names=() missing=()
+    for entry in "${DOCTOR_EXTERNALS[@]}"; do
+        names+=("${entry%%|*}")
+    done
+    mapfile -t missing < <(doctor_login_missing "${names[@]}")
+    for entry in "${DOCTOR_EXTERNALS[@]}"; do
+        name="${entry%%|*}"
+        hint="${entry#*|}"
+        if grep -qxF -- "$name" <<<"$(printf '%s\n' "${missing[@]}")"; then
+            doctor_warn "External tool" "$name missing: $hint"
+        else
+            doctor_ok "External tool" "$name"
+        fi
+    done
+}
+
 doctor_check_backups() {
     local backup_base="${DOTFILES_BACKUP_BASE:-$HOME/.dotfiles-backups}"
     local -a rollbacks=()
@@ -208,9 +279,12 @@ run_doctor() {
     ui_section "Doctor: desktop tools"
     doctor_check_desktop_tools
     doctor_check_runtime_deps
+    doctor_check_desktop_commands "$repo_root"
+    doctor_check_externals
 
     ui_section "Doctor: managed configs"
     doctor_check_managed_paths "$repo_root"
+    sync_drift_status "$repo_root" --summary
 
     ui_section "Doctor: backups"
     doctor_check_backups
