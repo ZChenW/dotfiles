@@ -96,6 +96,7 @@ visual-studio-code-bin
 vlc
 vlc-plugin-ffmpeg
 waybar
+webkit2gtk-4.1
 wechat
 wechat-bin
 wf-recorder
